@@ -1,0 +1,20 @@
+# Build output
+target/
+build/
+bin/
+obj/
+dist/
+node_modules/
+*.class
+*.jar
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Test and tool output
+coverage/
+.spec-gate/
+*.log
