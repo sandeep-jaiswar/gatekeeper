@@ -30,7 +30,7 @@ Validates the riskiest assumptions in [08-lean-backend.md](08-lean-backend.md) a
 - Lean build with proof obligations reported by goal.
 - Scalar C ABI generation and the CMake build.
 - Reference interpreter and trace generator.
-- `spec-gate validate | lean | build | traces` commands.
+- `gatekeeper validate | lean | build | traces` commands.
 - **Exit:** the order-lifecycle spec generates a Lean model whose invariants and overflow
   obligations are proved, and the shared library builds on Linux and macOS.
 

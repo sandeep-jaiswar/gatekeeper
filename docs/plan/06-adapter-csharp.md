@@ -12,13 +12,13 @@ The service calls the Lean-compiled state machine through P/Invoke against the C
 
 ## Packaging
 
-- **NuGet package** `SpecGate.OrderLifecycle` per spec, with native libraries under
+- **NuGet package** `Gatekeeper.OrderLifecycle` per spec, with native libraries under
   `runtimes/<rid>/native/` for linux-x64, linux-arm64, osx-arm64, osx-x64 and win-x64. The
   .NET runtime selects the right one automatically.
-- **Generator** `dotnet spec-gate generate` writes the typed API and the `DllImport`
+- **Generator** `dotnet gatekeeper generate` writes the typed API and the `DllImport`
   declarations.
-- **MSBuild integration** `SpecGateSpec` items regenerate sources at build time. Generated
-  files go to `obj/spec-gate/`.
+- **MSBuild integration** `GatekeeperSpec` items regenerate sources at build time. Generated
+  files go to `obj/gatekeeper/`.
 
 ## Generated code
 
@@ -60,7 +60,7 @@ and actual state.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="SpecGate.OrderLifecycle" Version="0.1.0" />
+  <PackageReference Include="Gatekeeper.OrderLifecycle" Version="0.1.0" />
 </ItemGroup>
 ```
 
@@ -70,7 +70,7 @@ and actual state.
 - C1: Generator for the typed API and `DllImport` declarations.
 - C2: xUnit trace harness with per-trace test cases.
 - C3: Conformance suite on .NET 8 and 9, with native builds for all five runtime IDs.
-- C4: `dotnet spec-gate verify` for CI and sample in `examples/csharp-orders`.
+- C4: `dotnet gatekeeper verify` for CI and sample in `examples/csharp-orders`.
 - C5: Review of Windows-specific loading and path handling.
 
 ## Definition of done

@@ -19,12 +19,12 @@ the C ABI from `sg_order_lifecycle.h`.
 
 ## Packaging
 
-- **npm package** `@spec-gate/order-lifecycle` per spec, with prebuilt addons for
+- **npm package** `@gatekeeper/order-lifecycle` per spec, with prebuilt addons for
   linux-x64, linux-arm64, darwin-arm64, darwin-x64 and win32-x64, installed through
   `optionalDependencies` so each platform downloads only its own addon.
-- **Generator** `spec-gate generate --adapter typescript` writes the typed API and the
+- **Generator** `gatekeeper generate --adapter typescript` writes the typed API and the
   addon source.
-- **Vitest integration** `@spec-gate/vitest`, which replays `spec/traces/` as tests.
+- **Vitest integration** `@gatekeeper/vitest`, which replays `spec/traces/` as tests.
 
 ## Generated code
 
@@ -63,10 +63,10 @@ exact step in Vitest output.
 ```ts
 // vitest.config.ts
 import { defineConfig } from "vitest/config";
-import { specGate } from "@spec-gate/vitest";
+import { gatekeeper } from "@gatekeeper/vitest";
 
 export default defineConfig({
-  plugins: [specGate({ spec: "../spec/order-lifecycle.yaml" })],
+  plugins: [gatekeeper({ spec: "../spec/order-lifecycle.yaml" })],
 });
 ```
 

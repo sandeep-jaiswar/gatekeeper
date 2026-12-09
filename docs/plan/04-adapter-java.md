@@ -22,11 +22,11 @@ backend.
 
 ## Packaging
 
-- **Maven plugin** `io.spec-gate:spec-gate-maven-plugin`, Gradle plugin later (J5).
+- **Maven plugin** `io.gatekeeper:gatekeeper-maven-plugin`, Gradle plugin later (J5).
 - Goals:
-  - `spec-gate:generate` — writes the Java API and loader under
-    `target/generated-sources/spec-gate`, and the JNI shim if JDK 17/21 is targeted.
-  - `spec-gate:verify` — runs the trace harness against the bundled native library.
+  - `gatekeeper:generate` — writes the Java API and loader under
+    `target/generated-sources/gatekeeper`, and the JNI shim if JDK 17/21 is targeted.
+  - `gatekeeper:verify` — runs the trace harness against the bundled native library.
 - The native library for each platform is bundled in the jar under
   `META-INF/native/<os>-<arch>/`, and the loader extracts it at first use.
 
@@ -67,8 +67,8 @@ as a JUnit failure with expected and actual values.
 
 ```xml
 <plugin>
-  <groupId>io.spec-gate</groupId>
-  <artifactId>spec-gate-maven-plugin</artifactId>
+  <groupId>io.gatekeeper</groupId>
+  <artifactId>gatekeeper-maven-plugin</artifactId>
   <configuration>
     <spec>${project.basedir}/../spec/order-lifecycle.yaml</spec>
     <jdk>22</jdk>

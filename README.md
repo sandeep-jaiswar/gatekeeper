@@ -1,9 +1,9 @@
-# spec-gate
+# gatekeeper
 
 Verification gate for stateful business logic (orders, risk limits, reconciliation).
 
 Teams describe a state machine and its invariants once, in a language-neutral spec.
-spec-gate checks the spec itself, then differentially tests the production code in
+gatekeeper checks the spec itself, then differentially tests the production code in
 Java, TypeScript and C# against a reference model derived from that spec. A drift
 between code and spec fails the build.
 

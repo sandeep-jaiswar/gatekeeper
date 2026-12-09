@@ -88,11 +88,11 @@ Binding failures carry the trace, step, event, expected state and actual state.
 ## CLI sketch
 
 ```
-spec-gate validate  spec/order-lifecycle.yaml
-spec-gate lean      spec/order-lifecycle.yaml --out lean/order-lifecycle   # generate model + proofs
-spec-gate build     --out build/order-lifecycle                             # lake + CMake, native library
-spec-gate traces    spec/order-lifecycle.yaml --out spec/traces --seed 42
-spec-gate verify    --spec spec/order-lifecycle.yaml --adapter java --project ./service-orders
+gatekeeper validate  spec/order-lifecycle.yaml
+gatekeeper lean      spec/order-lifecycle.yaml --out lean/order-lifecycle   # generate model + proofs
+gatekeeper build     --out build/order-lifecycle                             # lake + CMake, native library
+gatekeeper traces    spec/order-lifecycle.yaml --out spec/traces --seed 42
+gatekeeper verify    --spec spec/order-lifecycle.yaml --adapter java --project ./service-orders
 ```
 
 `verify` runs every stage in order and stops at the first failure.
