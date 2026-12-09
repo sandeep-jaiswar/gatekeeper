@@ -206,7 +206,7 @@ end Gatekeeper.${moduleName}
   // transition in declaration order, ending in `rejected`. For each event we split on each condition
   // in turn; an applied branch is closed by unfolding the invariant and letting omega finish the
   // arithmetic. The final branch is `rejected`, which contradicts `applied` by `cases`.
-  const closeBranch = "simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega";
+  const closeBranch = "simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega";
   const proofCases = events
     .map((ev) => {
       const ts = spec.transitions.filter((t) => t.on === ev);

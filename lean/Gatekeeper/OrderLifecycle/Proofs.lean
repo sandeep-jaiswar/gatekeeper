@@ -15,31 +15,31 @@ theorem step_preserves (s s' : Machine) (e : Event)
     simp only [step] at hs
     split at hs
     · cases hs
-      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+      simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega
     cases hs
   | accept =>
     simp only [step] at hs
     split at hs
     · cases hs
-      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+      simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega
     cases hs
   | fill qty =>
     simp only [step] at hs
     split at hs
     · cases hs
-      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+      simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega
     cases hs
   | cancel =>
     simp only [step] at hs
     split at hs
     · cases hs
-      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+      simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega
     cases hs
   | reject =>
     simp only [step] at hs
     split at hs
     · cases hs
-      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+      simp_all [invariantHolds] <;> (try split) <;> (try simp_all [invariantHolds]) <;> omega
     cases hs
 
 end Gatekeeper.OrderLifecycle
