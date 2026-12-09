@@ -10,6 +10,7 @@ extern uint64_t order_lifecycle_next_orderQty(uint8_t, uint64_t, uint64_t, uint8
 
 /* Lean runtime and module initialisers, emitted by the Lean C backend. */
 /* Same sequence as the main() that Lean's C backend emits for an executable. */
+extern void lean_initialize_runtime_module(void);
 extern void *initialize_Gatekeeper_OrderLifecycle_Export(uint8_t builtin, void *world);
 
 static int initialised = 0;

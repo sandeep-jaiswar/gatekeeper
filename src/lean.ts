@@ -358,6 +358,7 @@ ${intFieldNames
 
 /* Lean runtime and module initialisers, emitted by the Lean C backend. */
 /* Same sequence as the main() that Lean's C backend emits for an executable. */
+extern void lean_initialize_runtime_module(void);
 extern void *initialize_Gatekeeper_${moduleName}_Export(uint8_t builtin, void *world);
 
 static int initialised = 0;
