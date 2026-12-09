@@ -1,69 +1,80 @@
-# 06 — C# adapter (priority 3)
+# 06 — C# binding (priority 3)
 
 ## Target users
 
-.NET services (ASP.NET Core, worker services) with stateful domain logic, especially
-teams in banking and trading back offices that run .NET on Windows and Linux.
+.NET services (ASP.NET Core, worker services) with stateful domain logic, including
+back-office and trading systems that run on Windows and Linux.
+
+## What the binding does
+
+The service calls the Lean-compiled state machine through P/Invoke against the C ABI in
+`sg_order_lifecycle.h`. No native glue code is needed in C#.
 
 ## Packaging
 
-- **NuGet package** `SpecGate.XUnit`, with an MSBuild integration that runs generation
-  at build time.
-- **dotnet tool** `spec-gate` as the CLI entry point for CI, so teams need no Node or
-  Java on the build agent. Open question O2 covers whether the core is published as a
-  dotnet tool, a native binary, or both.
-
-MSBuild target:
-- `SpecGateGenerate` runs before `CoreCompile` and writes generated sources to
-  `obj/spec-gate/`.
-- Generated files are excluded from source control by default.
+- **NuGet package** `SpecGate.OrderLifecycle` per spec, with native libraries under
+  `runtimes/<rid>/native/` for linux-x64, linux-arm64, osx-arm64, osx-x64 and win-x64. The
+  .NET runtime selects the right one automatically.
+- **Generator** `dotnet spec-gate generate` writes the typed API and the `DllImport`
+  declarations.
+- **MSBuild integration** `SpecGateSpec` items regenerate sources at build time. Generated
+  files go to `obj/spec-gate/`.
 
 ## Generated code
 
 ```csharp
 // generated — do not edit
-public enum OrderLifecycleEvent { Submit, Accept, Fill, Cancel, Reject }
-public enum ApplyResult { Applied, Rejected }
-
-public interface IOrderLifecycleDriver
+public enum OrderStatus { Draft, New, Accepted, PartiallyFilled, Filled, Cancelled, Rejected }
+public enum OrderEvent  { Submit, Accept, Fill, Cancel, Reject }
+public readonly record struct OrderState(OrderStatus Status, long FilledQty, long OrderQty);
+public abstract record OrderResult
 {
-    void Reset();
-    ApplyResult Apply(OrderLifecycleEvent @event, IReadOnlyDictionary<string, object> parameters);
-    IReadOnlyDictionary<string, object> Snapshot();
+    public sealed record Applied(OrderState Next) : OrderResult;
+    public sealed record Rejected : OrderResult;
+}
+
+public static class OrderLifecycle
+{
+    public static OrderResult Apply(OrderState s, OrderEvent e, long qty) { ... }
 }
 ```
 
-The team implements `OrderLifecycleDriver : IOrderLifecycleDriver` against the real
-service. The harness is an xUnit `[Theory]` with `[MemberData]` over trace files, so each
-trace is a separate test case in Test Explorer.
-
 ## Type mapping
 
-`int` → `long`, `bool` → `bool`, `string` → `string`, enum → C# `enum`. Parameters are
-passed as boxed values; the harness converts them using the type table, so drivers can
-use strongly typed internals.
+| Spec type | ABI       | C#        |
+|-----------|-----------|-----------|
+| int       | `int64_t` | `long`    |
+| bool      | `uint8_t` | `bool`    |
+| enum      | `uint8_t` | `enum`    |
+
+The `DllImport` declarations pass the ABI struct as a blittable `[StructLayout(Sequential)]`
+type, so no marshalling code runs on each call.
+
+## Trace harness
+
+An xUnit `[Theory]` with `[MemberData]` over the trace directory. Each trace is a separate
+test case in Test Explorer, and a failing step reports its number, event, expected state
+and actual state.
 
 ## Configuration
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="SpecGate.XUnit" Version="0.1.0" />
-  <SpecGateSpec Include="../spec/order-lifecycle.yaml"
-                Driver="MyService.Spec.OrderLifecycleDriver" />
+  <PackageReference Include="SpecGate.OrderLifecycle" Version="0.1.0" />
 </ItemGroup>
 ```
 
 ## Milestones
 
-- C1: MSBuild generation target and type mapping.
-- C2: xUnit harness with per-trace test cases and step-level failure messages.
-- C3: Passes the conformance suite on .NET 8 and .NET 9.
-- C4: `dotnet spec-gate verify` CLI path for CI, and a sample in `examples/csharp-orders`.
-- C5: Review of Windows-specific path and line-ending handling in trace files.
+- C0 (spike): call a one-function Lean library through P/Invoke on Linux and Windows.
+- C1: Generator for the typed API and `DllImport` declarations.
+- C2: xUnit trace harness with per-trace test cases.
+- C3: Conformance suite on .NET 8 and 9, with native builds for all five runtime IDs.
+- C4: `dotnet spec-gate verify` for CI and sample in `examples/csharp-orders`.
+- C5: Review of Windows-specific loading and path handling.
 
 ## Definition of done
 
-- A team adds the NuGet package and one `SpecGateSpec` item, writes one driver class, and
-  sees each trace as a named test in Test Explorer.
-- The conformance suite passes on the reference implementation and fails on the broken
-  one, with the expected report.
+- A service uses the generated `OrderLifecycle.Apply` in place of its transition code and
+  passes the trace harness.
+- Changing a transition without regenerating and re-proving fails the build.
