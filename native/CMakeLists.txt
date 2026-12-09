@@ -15,6 +15,8 @@ if(NOT LEAN_PREFIX OR NOT LEAN_IR_DIR)
 endif()
 
 file(GLOB_RECURSE LEAN_C_SOURCES "${LEAN_IR_DIR}/Gatekeeper/*.c")
+# The library root module (Gatekeeper.c) imports every generated module and provides the initialiser.
+list(APPEND LEAN_C_SOURCES "${LEAN_IR_DIR}/Gatekeeper.c")
 if(NOT LEAN_C_SOURCES)
   message(FATAL_ERROR "no Lean C sources found under ${LEAN_IR_DIR}; run lake build first")
 endif()
