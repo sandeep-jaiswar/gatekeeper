@@ -1,45 +1,62 @@
-# 05 — TypeScript adapter (priority 2)
+# 05 — TypeScript binding (priority 2)
 
 ## Target users
 
-Node.js services and front-end-heavy teams with stateful logic in TypeScript (order
-UIs with client-side state rules, BFF services, trading-desk web tools).
+Node.js services with stateful logic in TypeScript: BFF services, order-handling APIs, and
+trading-desk backends.
+
+## What the binding does
+
+The service calls the Lean-compiled state machine through a Node-API addon. The addon wraps
+the C ABI from `sg_order_lifecycle.h`.
+
+## Native access
+
+- **Node-API addon** (primary). Stable across Node versions, so one build covers Node 20
+  and later. Built with `node-addon-api` and CMake.
+- **WebAssembly** is not in the plan. Compiling the Lean runtime to WASM is unverified, so
+  it stays out of phase 3 unless the spike shows it works.
 
 ## Packaging
 
-- **npm package** `@spec-gate/vitest` as the primary integration, with a
-  `@spec-gate/jest` variant later if demand appears.
-- Scripts:
-  - `spec-gate generate --adapter typescript` writes `*.spec-gate.ts` driver stubs and the
-    Vitest harness file.
-  - `vitest run` executes the harness like any other test file.
-
-Because the core is a Node CLI in the leading option (see
-[02-core-architecture.md](02-core-architecture.md)), this adapter needs no extra runtime.
+- **npm package** `@spec-gate/order-lifecycle` per spec, with prebuilt addons for
+  linux-x64, linux-arm64, darwin-arm64, darwin-x64 and win32-x64, installed through
+  `optionalDependencies` so each platform downloads only its own addon.
+- **Generator** `spec-gate generate --adapter typescript` writes the typed API and the
+  addon source.
+- **Vitest integration** `@spec-gate/vitest`, which replays `spec/traces/` as tests.
 
 ## Generated code
 
 ```ts
 // generated — do not edit
-export type OrderLifecycleEvent = "Submit" | "Accept" | "Fill" | "Cancel" | "Reject";
-export type ApplyResult = "Applied" | "Rejected";
+export type OrderStatus = "DRAFT" | "NEW" | "ACCEPTED" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "REJECTED";
+export type OrderEvent = "SUBMIT" | "ACCEPT" | "FILL" | "CANCEL" | "REJECT";
+export interface OrderState { status: OrderStatus; filledQty: bigint; orderQty: bigint }
+export type OrderResult =
+  | { kind: "applied"; next: OrderState }
+  | { kind: "rejected" };
 
-export interface OrderLifecycleDriver {
-  reset(): void;
-  apply(event: OrderLifecycleEvent, params: Record<string, number | string | boolean>): ApplyResult;
-  snapshot(): Record<string, number | string | boolean>;
-}
+export function apply(s: OrderState, e: OrderEvent, qty: bigint): OrderResult;
 ```
-
-The team implements `OrderLifecycleDriverImpl` against the real module. The harness is a
-Vitest file using `describe.each` over trace files, with `expect` calls on each step so
-failures show the exact step in Vitest output.
 
 ## Type mapping
 
-`int` → `number`, guarded at generation time: bounds above `Number.MAX_SAFE_INTEGER`
-are rejected, since silent precision loss would hide real divergences. `bool` →
-`boolean`, `string` → `string`, enum → string-literal union.
+| Spec type | ABI       | TypeScript                  |
+|-----------|-----------|-----------------------------|
+| int       | `int64_t` | `bigint`                    |
+| bool      | `uint8_t` | `boolean`                   |
+| enum      | `uint8_t` | string-literal union        |
+
+`bigint` is used for all 64-bit integers, because `number` cannot represent the full
+range safely. The binding rejects values outside the spec's declared bounds before they
+reach the addon.
+
+## Trace harness
+
+A Vitest file generated from the trace directory. Each trace is a `describe.each` case,
+and each step is an `expect` with the step number in the message, so a divergence shows the
+exact step in Vitest output.
 
 ## Configuration
 
@@ -49,27 +66,20 @@ import { defineConfig } from "vitest/config";
 import { specGate } from "@spec-gate/vitest";
 
 export default defineConfig({
-  plugins: [
-    specGate({
-      spec: "../spec/order-lifecycle.yaml",
-      driver: "./src/spec/orderLifecycleDriver.ts",
-    }),
-  ],
+  plugins: [specGate({ spec: "../spec/order-lifecycle.yaml" })],
 });
 ```
 
 ## Milestones
 
-- T1: Driver stub generator and type mapping, with bounds check.
-- T2: Vitest harness replaying traces with step-level assertions.
-- T3: Passes the conformance suite on Node 20 and 22.
-- T4: `verify` script and a sample in `examples/typescript-orders`.
-- T5: Shared trace-file reader reused by the core test suite, so the TypeScript core and
-  adapter stay in sync.
+- T0 (spike): call a one-function Lean library from a Node-API addon on Linux and macOS.
+- T1: Generator for the typed API and addon source, with bounds check.
+- T2: Vitest harness with step-level assertions.
+- T3: Conformance suite on Node 20 and 22, all five platforms built in CI.
+- T4: `verify` script and sample in `examples/typescript-orders`.
 
 ## Definition of done
 
-- A team adds the package, writes one driver file, and gets step-level failures in
-  Vitest output when a transition changes.
-- The conformance suite passes on the reference implementation and fails on the broken
-  one, with the expected report.
+- A service imports the generated `apply` in place of its transition code and passes the
+  trace harness.
+- Changing a transition without regenerating the addon fails the build.
