@@ -47,3 +47,26 @@ jobs:
       - name: lake build (type-checks the model and checks every proof)
         working-directory: lean
         run: lake build
+
+  native:
+    name: native library and C ABI test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: lake build (produces Lean C output)
+        working-directory: lean
+        run: lake build
+      - name: configure and build the shared library and C test
+        run: |
+          LEAN_PREFIX="$(cd lean && lean --print-prefix)"
+          cmake -S native -B build/native \
+            -DLEAN_PREFIX="$LEAN_PREFIX" \
+            -DLEAN_IR_DIR="$PWD/lean/.lake/build/ir"
+          cmake --build build/native
+      - name: run the C ABI test
+        run: ctest --test-dir build/native --output-on-failure
