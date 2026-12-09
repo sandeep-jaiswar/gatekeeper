@@ -6,11 +6,40 @@ namespace Gatekeeper.OrderLifecycle
 theorem initial_holds : invariantHolds initial = true := by
   decide
 
--- Every event preserves the joint invariant (bounds and declared invariants).
+-- Every event preserves the joint invariant (declared bounds and invariants).
 theorem step_preserves (s s' : Machine) (e : Event)
     (h : invariantHolds s = true) (hs : step s e = .applied s') :
     invariantHolds s' = true := by
-  cases e <;> simp only [step] at hs <;> repeat (split at hs) <;> (try cases hs) <;>
-    simp_all [invariantHolds] <;> omega
+  cases e with
+  | submit qty =>
+    simp only [step] at hs
+    split at hs
+    · cases hs
+      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+    cases hs
+  | accept =>
+    simp only [step] at hs
+    split at hs
+    · cases hs
+      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+    cases hs
+  | fill qty =>
+    simp only [step] at hs
+    split at hs
+    · cases hs
+      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+    cases hs
+  | cancel =>
+    simp only [step] at hs
+    split at hs
+    · cases hs
+      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+    cases hs
+  | reject =>
+    simp only [step] at hs
+    split at hs
+    · cases hs
+      simp_all [invariantHolds] <;> (try split) <;> simp_all [invariantHolds] <;> omega
+    cases hs
 
 end Gatekeeper.OrderLifecycle
