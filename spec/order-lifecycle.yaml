@@ -44,6 +44,8 @@ invariants:
     expr: filledQty <= orderQty
   - name: filled-means-complete
     expr: "status != FILLED || filledQty == orderQty"
+  - name: draft-untouched
+    expr: "status != DRAFT || (filledQty == 0 && orderQty == 0)"
 
 bounds:
   depth: 6

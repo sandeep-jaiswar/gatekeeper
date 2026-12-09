@@ -47,6 +47,7 @@ def invariantHolds (s : Machine) : Bool :=
   (decide (0 ≤ s.filledQty) && decide (s.filledQty ≤ 1000000000)) &&
   (decide (0 ≤ s.orderQty) && decide (s.orderQty ≤ 1000000000)) &&
   (decide (s.filledQty ≤ s.orderQty)) &&
-  ((!decide (s.status = .filled)) || (decide (s.filledQty = s.orderQty)))
+  ((!decide (s.status = .filled)) || (decide (s.filledQty = s.orderQty))) &&
+  ((!decide (s.status = .draft)) || ((decide (s.filledQty = (0 : Int))) && (decide (s.orderQty = (0 : Int)))))
 
 end Gatekeeper.OrderLifecycle
