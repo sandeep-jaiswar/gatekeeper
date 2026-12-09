@@ -44,7 +44,7 @@ export function apply(s: OrderState, e: OrderEvent, qty: bigint): OrderResult;
 
 | Spec type | ABI       | TypeScript                  |
 |-----------|-----------|-----------------------------|
-| int       | `int64_t` | `bigint`                    |
+| int       | `uint64_t` | `bigint`                    |
 | bool      | `uint8_t` | `boolean`                   |
 | enum      | `uint8_t` | string-literal union        |
 

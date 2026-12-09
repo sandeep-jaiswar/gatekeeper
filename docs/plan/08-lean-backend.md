@@ -64,7 +64,7 @@ For each invariant the generator emits:
 2. **Preservation** — for every event `e` and state `s`, if `invariant s` and
    `step s e = .applied s'`, then `invariant s'`.
 3. **No overflow** — when the spec bounds are declared, every arithmetic result stays in
-   the 64-bit range. The Lean model uses unbounded `Int`; the C ABI uses `int64_t`. This
+   the 64-bit range. The Lean model uses unbounded `Int`; the C ABI uses `uint64_t`. This
    obligation closes that gap.
 4. **Determinism** — follows from `step` being a function. The generator checks that the
    spec has no overlapping enabled transitions, so `step` never has to choose between them.
@@ -94,8 +94,8 @@ Lean's `@[export]` returns one value per function, so the generated C shim
 (`sg_order_lifecycle_step`) calls these and packs the results into a flat C struct:
 
 ```c
-typedef struct { uint8_t applied; uint8_t status; int64_t filled; int64_t order_qty; } sg_result;
-sg_result sg_order_lifecycle_step(sg_state s, uint8_t ev, int64_t qty);
+typedef struct { uint8_t applied; uint8_t status; uint64_t filled; uint64_t order_qty; } sg_result;
+sg_result sg_order_lifecycle_step(sg_state s, uint8_t ev, uint64_t qty);
 ```
 
 Design rules for the boundary:

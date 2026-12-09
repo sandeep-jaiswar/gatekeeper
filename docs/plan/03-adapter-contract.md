@@ -19,12 +19,12 @@ language is added.
 ## The C ABI (generated, one per spec)
 
 ```c
-typedef struct { uint8_t status; int64_t filled_qty; int64_t order_qty; } sg_order_state;
+typedef struct { uint8_t status; uint64_t filled_qty; uint64_t order_qty; } sg_order_state;
 typedef struct { uint8_t applied; sg_order_state next; } sg_order_result;
 
 uint32_t       sg_order_lifecycle_abi_version(void);
 void           sg_order_lifecycle_init(void);
-sg_order_result sg_order_lifecycle_step(sg_order_state s, uint8_t event, int64_t qty);
+sg_order_result sg_order_lifecycle_step(sg_order_state s, uint8_t event, uint64_t qty);
 ```
 
 - `status` and `event` are indices into the enums declared in the spec.
@@ -53,7 +53,7 @@ The spec's types map to the ABI first, then to each language.
 
 | Spec type | C ABI     | Java    | TypeScript                   | C#      |
 |-----------|-----------|---------|------------------------------|---------|
-| int       | `int64_t` | `long`  | `bigint`                     | `long`  |
+| int       | `uint64_t` | `long`  | `bigint`                     | `long`  |
 | bool      | `uint8_t` | `boolean` | `boolean`                  | `bool`  |
 | enum      | `uint8_t` | `enum`  | string-literal union         | `enum`  |
 

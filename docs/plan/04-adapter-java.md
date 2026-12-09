@@ -53,7 +53,7 @@ still owns persistence and I/O; it only asks the proven model what the next stat
 
 | Spec type | ABI       | Java      |
 |-----------|-----------|-----------|
-| int       | `int64_t` | `long`    |
+| int       | `uint64_t` | `long`    |
 | bool      | `uint8_t` | `boolean` |
 | enum      | `uint8_t` | `enum`    |
 

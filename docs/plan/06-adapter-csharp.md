@@ -43,7 +43,7 @@ public static class OrderLifecycle
 
 | Spec type | ABI       | C#        |
 |-----------|-----------|-----------|
-| int       | `int64_t` | `long`    |
+| int       | `uint64_t` | `long`    |
 | bool      | `uint8_t` | `bool`    |
 | enum      | `uint8_t` | `enum`    |
 
