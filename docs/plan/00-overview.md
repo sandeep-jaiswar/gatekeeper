@@ -3,57 +3,60 @@
 ## Problem
 
 Stateful business logic (order lifecycles, risk limit checks, reconciliation runs)
-is usually specified in prose, tests, and tickets. Those drift apart from the code.
-Formal verification would catch this, but writing Lean or TLA+ models by hand is too
-costly for most product teams.
+is usually specified in prose, tests and tickets. The code drifts from that intent, and
+tests only sample behaviour. Writing Lean models by hand is too costly for product
+teams.
 
 ## Idea
 
-Keep one small, language-neutral spec as the source of truth. Derive everything else
-from it:
+Keep one small, language-neutral spec as the source of truth. Generate a Lean model
+from it, prove its invariants in Lean, compile the proven model to a native library, and
+have the Java, TypeScript and C# services call that library for the modelled logic.
 
-1. **Spec checks** — the spec itself is validated (no dead states, every event handled,
-   invariants well-formed).
-2. **Reference model** — an interpreter of the spec, the oracle for "what should happen".
-3. **Model checking** — bounded exhaustive exploration of the reference model checks
-   invariants for all event sequences up to a depth.
-4. **Differential testing** — generated event traces are replayed against the production
-   code, through a thin per-language driver. Any state mismatch fails the build.
-5. **Gate** — a CLI and CI step that runs 1–4 and exits non-zero on any failure.
+1. **Spec** — states, events, guarded transitions and invariants, in YAML.
+2. **Lean model** — generated from the spec. It defines the step function and the
+   invariants as theorems.
+3. **Proofs** — Lean checks every invariant for all reachable states, not up to a bounded
+   depth. Obligations the generator cannot discharge are reported with the goal.
+4. **Compiled library** — Lean compiles the model to C. The C-callable functions take and
+   return flat scalar structs, so every language can bind to them without Lean runtime
+   objects in its code.
+5. **Language bindings** — thin wrappers in Java, TypeScript and C# over that C ABI.
+   Services call the wrapper where they previously had their own transition code.
+6. **Gate** — CI runs the proof build, the binding tests and the shared trace replay.
 
-## Scope of the guarantee
+## What is guaranteed, and what is not
 
-- The gate shows that the production code matches the spec on the traces tested, and
-  that the spec's invariants hold for all traces up to the checked depth.
-- It does not show that the spec captures the business intent. Spec review by domain
-  owners remains a human step.
-- Phase 1 is bounded and test-based. A formal backend (Lean) is a later option, reusing
-  the same IR.
+Proven in Lean, for all states:
+- the invariants in the spec hold in every reachable state;
+- the step function is deterministic;
+- arithmetic in the spec's bounds does not overflow 64-bit integers.
+
+Tested, not proven:
+- the bindings marshal values correctly across the C boundary;
+- the compiled library is the one the spec describes (the generator and the shared traces
+  guard this);
+- the spec states the business intent. Domain owners review spec changes. Proofs cannot
+  check that.
 
 ## Languages
 
-| Order | Language   | Adapter test framework | Packaging        |
-|-------|------------|------------------------|------------------|
-| 1     | Java       | JUnit 5                | Maven plugin     |
-| 2     | TypeScript | Vitest                 | npm package      |
-| 3     | C#         | xUnit                  | NuGet package    |
+| Order | Language   | Binding technology                 | Packaging          |
+|-------|------------|------------------------------------|--------------------|
+| 1     | Java       | Foreign Function & Memory API (JDK 22+), JNI for 17/21 | Maven plugin |
+| 2     | TypeScript | Node-API native addon              | npm package        |
+| 3     | C#         | P/Invoke                           | NuGet package      |
 
-The core is language-independent and never imports a language runtime. Each adapter is
-a thin layer that:
-
-- provides a driver that maps spec events to calls on the user's code and reads the
-  resulting state back;
-- runs the generated traces inside that language's test runner;
-- reports mismatches in that language's native format.
-
-Contract details: [03-adapter-contract.md](03-adapter-contract.md).
+Binding details: [03-adapter-contract.md](03-adapter-contract.md). Lean side:
+[08-lean-backend.md](08-lean-backend.md).
 
 ## Documents
 
-- [01 — Spec format (IR)](01-spec-format.md)
+- [01 — Spec format](01-spec-format.md)
 - [02 — Core architecture](02-core-architecture.md)
-- [03 — Adapter contract](03-adapter-contract.md)
+- [03 — Adapter (binding) contract](03-adapter-contract.md)
 - [04 — Java adapter](04-adapter-java.md)
 - [05 — TypeScript adapter](05-adapter-typescript.md)
 - [06 — C# adapter](06-adapter-csharp.md)
 - [07 — Roadmap](07-roadmap.md)
+- [08 — Lean backend](08-lean-backend.md)
