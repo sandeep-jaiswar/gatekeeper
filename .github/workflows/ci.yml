@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core (spec, checker, generators, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: unit tests
+        run: npm test
+      - name: validate, model-check and replay the example spec
+        run: |
+          node dist/cli.js validate spec/order-lifecycle.yaml
+          node dist/cli.js check spec/order-lifecycle.yaml
+          node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
+      - name: generated files match the spec (drift check)
+        run: |
+          node dist/cli.js lean spec/order-lifecycle.yaml --out lean --native native
+          git diff --exit-code -- lean native || {
+            echo "Generated Lean or C files are stale. Run: node dist/cli.js lean spec/order-lifecycle.yaml"
+            exit 1
+          }
+
+  lean:
+    name: Lean proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: lake build (type-checks the model and checks every proof)
+        working-directory: lean
+        run: lake build
