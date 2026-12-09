@@ -7,7 +7,28 @@ gatekeeper checks the spec itself, then differentially tests the production code
 Java, TypeScript and C# against a reference model derived from that spec. A drift
 between code and spec fails the build.
 
-Status: planning. See [docs/plan](docs/plan/00-overview.md).
+Status: core and Lean generator implemented; bindings and native build are next.
+See [docs/plan](docs/plan/00-overview.md) for the design.
+
+## Quick start
+
+```
+npm ci
+npm test                                      # unit tests
+node dist/cli.js validate spec/order-lifecycle.yaml
+node dist/cli.js check spec/order-lifecycle.yaml   # bounded invariant check
+node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
+node dist/cli.js lean spec/order-lifecycle.yaml    # regenerate lean/ and native/
+cd lean && lake build                         # needs the Lean toolchain (elan)
+```
+
+## Repository layout
+
+- `spec/` — specs and hand-written regression traces
+- `src/` — TypeScript core: validator, interpreter, checker, trace generator, Lean generator
+- `lean/` — Lean project; `Gatekeeper/<Spec>/` is generated, proofs included
+- `native/` — generated C header and shim for the compiled Lean library
+- `.github/workflows/ci.yml` — core tests, drift check, and Lean build
 
 ## Planned layout
 
