@@ -13,8 +13,7 @@ description: Lifecycle of a client order from submission to terminal state.
 
 types:                      # closed enums and typed fields
   State: [DRAFT, NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELLED, REJECTED]
-  Event: [Submit, Accept, Fill, Cancel, Reject]
-  Qty:   { type: int, min: 0 }
+  Qty:   { type: int, min: 0, max: 1000000000 }
 
 state:                      # the machine's variables
   status: { type: State, initial: DRAFT }
