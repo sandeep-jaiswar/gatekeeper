@@ -1,0 +1,13 @@
+{
+  "spec": "order-lifecycle",
+  "specVersion": 1,
+  "name": "overfill-is-rejected-and-state-unchanged",
+  "steps": [
+    { "event": "Submit", "params": { "qty": 100 },
+      "expect": { "result": "Applied", "state": { "status": "NEW", "filledQty": 0, "orderQty": 100 } } },
+    { "event": "Accept", "params": {},
+      "expect": { "result": "Applied", "state": { "status": "ACCEPTED", "filledQty": 0, "orderQty": 100 } } },
+    { "event": "Fill", "params": { "qty": 150 },
+      "expect": { "result": "Rejected", "state": { "status": "ACCEPTED", "filledQty": 0, "orderQty": 100 } } }
+  ]
+}
