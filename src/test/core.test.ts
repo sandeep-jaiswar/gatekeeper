@@ -1,0 +1,121 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseExpr, evaluate, euclidDiv } from "../expr.js";
+import { loadSpec, SpecError } from "../spec.js";
+import { initialState, step } from "../interpreter.js";
+import { check } from "../check.js";
+import { generateLean } from "../lean.js";
+import { generateTraces, replay, Trace } from "../traces.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../..");
+const specPath = join(repo, "spec", "order-lifecycle.yaml");
+const spec = loadSpec(specPath);
+
+function withSpec(mutate: (yaml: string) => string): string {
+  const dir = mkdtempSync(join(tmpdir(), "gk-"));
+  const file = join(dir, "spec.yaml");
+  writeFileSync(file, mutate(readFileSync(specPath, "utf8")));
+  return file;
+}
+
+test("expressions: precedence, ternary, in-lists and enum constants", () => {
+  const env = { a: 2n, b: 3n, s: "FILLED", FILLED: "FILLED", NEW: "NEW" };
+  assert.equal(evaluate(parseExpr("a + b * 2"), env), 8n);
+  assert.equal(evaluate(parseExpr("a < b && !(a == b)"), env), true);
+  assert.equal(evaluate(parseExpr("a == 2 ? 10 : 20"), env), 10n);
+  assert.equal(evaluate(parseExpr("s in [FILLED, NEW]"), env), true);
+});
+
+test("euclidean division matches Lean Int division for negative dividends", () => {
+  assert.equal(euclidDiv(-7n, 2n), -4n);
+  assert.equal(euclidDiv(7n, 2n), 3n);
+});
+
+test("validator rejects an int type without bounds", () => {
+  const file = withSpec((y) => y.replace("Qty:   { type: int, min: 0, max: 1000000000 }", "Qty: { type: int, min: 0 }"));
+  assert.throws(() => loadSpec(file), (e: unknown) => e instanceof SpecError && /int-bounds/.test(e.message));
+});
+
+test("validator rejects overlapping transitions without disjoint guards", () => {
+  const file = withSpec((y) => y.replace("  - on: Accept\n    from: NEW\n", "  - on: Accept\n    from: NEW\n  - on: Accept\n    from: NEW\n"));
+  assert.throws(() => loadSpec(file), /determinism/);
+});
+
+test("validator rejects a type error in a guard", () => {
+  const file = withSpec((y) => y.replace("guard: qty > 0", "guard: status + 1"));
+  assert.throws(() => loadSpec(file), /type/);
+});
+
+test("interpreter: partial fill then complete reaches FILLED", () => {
+  let s = initialState(spec);
+  s = step(spec, s, "Submit", { qty: 100n }).next;
+  s = step(spec, s, "Accept", {}).next;
+  const partial = step(spec, s, "Fill", { qty: 40n });
+  assert.equal(partial.applied, true);
+  const done = step(spec, partial.next, "Fill", { qty: 60n });
+  assert.equal(done.next.status, "FILLED");
+});
+
+test("interpreter: overfill is rejected and state is unchanged", () => {
+  let s = initialState(spec);
+  s = step(spec, s, "Submit", { qty: 100n }).next;
+  s = step(spec, s, "Accept", {}).next;
+  const r = step(spec, s, "Fill", { qty: 150n });
+  assert.equal(r.applied, false);
+  assert.deepEqual(r.next, s);
+});
+
+test("interpreter: parameter outside its declared range is rejected", () => {
+  const r = step(spec, initialState(spec), "Submit", { qty: 2000000000n });
+  assert.equal(r.applied, false);
+});
+
+test("model checker: the order-lifecycle spec holds its invariants to depth 6", () => {
+  const r = check(spec);
+  assert.equal(r.ok, true, JSON.stringify(r.violation));
+  assert.ok(r.statesExplored > 1);
+});
+
+test("model checker: a spec missing the fill guard is caught with a counterexample", () => {
+  const file = withSpec((y) => y.replace("    guard: filledQty + qty <= orderQty\n", ""));
+  const broken = loadSpec(file);
+  const r = check(broken, 4);
+  assert.equal(r.ok, false);
+  assert.equal(r.violation?.invariant, "filled-within-order");
+});
+
+test("regression traces in spec/traces all replay cleanly", () => {
+  const dir = join(repo, "spec", "traces");
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+    const trace = JSON.parse(readFileSync(join(dir, f), "utf8")) as Trace;
+    assert.equal(replay(spec, trace), undefined, f);
+  }
+});
+
+test("generated traces replay against the interpreter (self-consistency)", () => {
+  for (const t of generateTraces(spec, 7, 25, 10)) {
+    assert.equal(replay(spec, t), undefined, t.name);
+  }
+});
+
+test("trace generation is deterministic for a given seed", () => {
+  const a = JSON.stringify(generateTraces(spec, 42, 5, 8));
+  const b = JSON.stringify(generateTraces(spec, 42, 5, 8));
+  assert.equal(a, b);
+});
+
+test("Lean generation is deterministic and names the proof obligations", () => {
+  const a = generateLean(spec);
+  const b = generateLean(spec);
+  assert.equal(a.model, b.model);
+  assert.match(a.model, /def step \(s : Machine\) : Event → Result/);
+  assert.match(a.model, /def invariantHolds \(s : Machine\) : Bool/);
+  assert.match(a.proofs, /theorem step_preserves/);
+  assert.match(a.exports, /@\[export order_lifecycle_applied\]/);
+  assert.match(a.header, /gk_order_lifecycle_step/);
+});
