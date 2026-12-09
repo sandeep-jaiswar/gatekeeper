@@ -12,12 +12,12 @@ name: order-lifecycle
 description: Lifecycle of a client order from submission to terminal state.
 
 types:                      # closed enums and typed fields
-  State: [NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELLED, REJECTED]
+  State: [DRAFT, NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELLED, REJECTED]
   Event: [Submit, Accept, Fill, Cancel, Reject]
   Qty:   { type: int, min: 0 }
 
 state:                      # the machine's variables
-  status: { type: State, initial: NEW }
+  status: { type: State, initial: DRAFT }
   filledQty: { type: Qty, initial: 0 }
   orderQty: { type: Qty, initial: 0 }
 
@@ -30,7 +30,7 @@ events:                     # event parameters
 
 transitions:                # guarded, deterministic rules
   - on: Submit
-    from: NEW
+    from: DRAFT
     guard: qty > 0
     do: { orderQty: qty, status: NEW }
   - on: Accept
@@ -52,8 +52,8 @@ transitions:                # guarded, deterministic rules
 invariants:                 # must hold in every reachable state
   - name: filled-within-order
     expr: filledQty <= orderQty
-  - name: terminal-no-fill
-    expr: "!(status in [FILLED, CANCELLED, REJECTED]) || filledQty <= orderQty"
+  - name: filled-means-complete
+    expr: "status != FILLED || filledQty == orderQty"
 
 bounds:                     # defaults for model checking and trace generation
   depth: 6

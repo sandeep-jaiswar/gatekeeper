@@ -1,0 +1,51 @@
+spec: 1
+name: order-lifecycle
+description: Lifecycle of a client order from submission to terminal state.
+
+types:
+  State: [DRAFT, NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELLED, REJECTED]
+  Event: [Submit, Accept, Fill, Cancel, Reject]
+  Qty:   { type: int, min: 0 }
+
+state:
+  status:    { type: State, initial: DRAFT }
+  filledQty: { type: Qty, initial: 0 }
+  orderQty:  { type: Qty, initial: 0 }
+
+events:
+  Submit: { qty: Qty }
+  Accept: {}
+  Fill:   { qty: Qty }
+  Cancel: {}
+  Reject: {}
+
+transitions:
+  - on: Submit
+    from: DRAFT
+    guard: qty > 0
+    do: { orderQty: qty, status: NEW }
+  - on: Accept
+    from: NEW
+    do: { status: ACCEPTED }
+  - on: Fill
+    from: [ACCEPTED, PARTIALLY_FILLED]
+    guard: filledQty + qty <= orderQty
+    do:
+      filledQty: filledQty + qty
+      status: "filledQty + qty == orderQty ? FILLED : PARTIALLY_FILLED"
+  - on: Cancel
+    from: [NEW, ACCEPTED, PARTIALLY_FILLED]
+    do: { status: CANCELLED }
+  - on: Reject
+    from: NEW
+    do: { status: REJECTED }
+
+invariants:
+  - name: filled-within-order
+    expr: filledQty <= orderQty
+  - name: filled-means-complete
+    expr: "status != FILLED || filledQty == orderQty"
+
+bounds:
+  depth: 6
+  maxTraces: 10000
