@@ -3,6 +3,9 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { build } from "./build.js";
 import { check } from "./check.js";
+import { generateCSharp } from "./adapters/csharp.js";
+import { generateJava } from "./adapters/java.js";
+import { generateTypescript } from "./adapters/typescript.js";
 import { generateLean } from "./lean.js";
 import { loadSpec, SpecError } from "./spec.js";
 import { generateTraces, replay, Trace } from "./traces.js";
@@ -21,6 +24,7 @@ function usage(): never {
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper lean     <spec.yaml> [--out lean] [--native native]
+  gatekeeper generate <spec.yaml> --adapter java|typescript|csharp [--out <dir>] [--package <pkg>] [--namespace <ns>]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(USAGE);
 }
@@ -143,6 +147,21 @@ function main(argv: string[]): number {
       writeFileSync(join(native, `${g.cPrefix}.h`), g.header);
       writeFileSync(join(native, `${g.cPrefix}_shim.c`), g.shim);
       console.log(`wrote Lean model, proofs (${out}) and C ABI (${native}) for ${spec.name}`);
+      return OK;
+    }
+
+    case "generate": {
+      const adapter = flag(rest, "--adapter");
+      const out = flag(rest, "--out");
+      if (!adapter || !["java", "typescript", "csharp"].includes(adapter)) usage();
+      const dir = out ?? join("adapters", adapter);
+      const files =
+        adapter === "java"
+          ? generateJava(spec, dir, flag(rest, "--package"))
+          : adapter === "typescript"
+            ? generateTypescript(spec, dir)
+            : generateCSharp(spec, dir, flag(rest, "--namespace"));
+      console.log(`wrote ${files.length} ${adapter} files to ${dir}`);
       return OK;
     }
 
