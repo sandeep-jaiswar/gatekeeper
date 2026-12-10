@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildReport, junitXml, summaryJson } from "../report.js";
-import { orderSpec, specDir } from "./core-fixtures.js";
+import { orderDir, orderSpec } from "./core-fixtures.js";
 
-const traces = join(specDir, "traces");
+const traces = join(orderDir, "traces");
 
 test("report: the migrated order traces all match and report coverage per transition", () => {
   const r = buildReport(orderSpec(), traces, 0);

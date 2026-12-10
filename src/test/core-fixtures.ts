@@ -8,10 +8,12 @@ import { loadSpec, specFromDocument, Spec } from "../spec.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repo = resolve(here, "../..");
-export const specDir = join(repo, "spec");
+// Domain examples live under examples/, not in the core; the core tests read them from there.
+export const orderDir = join(repo, "examples", "order-lifecycle", "spec");
+export const personDir = join(repo, "examples", "person-lifecycle", "spec");
 
-export const orderPath = join(specDir, "order-lifecycle.yaml");
-export const personPath = join(specDir, "person-lifecycle.yaml");
+export const orderPath = join(orderDir, "order-lifecycle.yaml");
+export const personPath = join(personDir, "person-lifecycle.yaml");
 
 export function orderSpec(): Spec {
   return loadSpec(orderPath);

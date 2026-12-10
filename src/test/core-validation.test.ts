@@ -5,7 +5,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadSpec, SpecError, specFromDocument } from "../spec.js";
 import { parse as parseYaml } from "yaml";
-import { repo } from "./core-fixtures.js";
+import { orderDir, repo } from "./core-fixtures.js";
 
 const invalidDir = join(repo, "spec", "invalid");
 
@@ -104,7 +104,7 @@ test("spec-version: a missing spec key is rejected", () => {
 
 test("spec-version: the v1 original order-lifecycle is rejected", () => {
   assert.throws(
-    () => loadSpec(join(repo, "spec", "v1", "order-lifecycle.yaml")),
+    () => loadSpec(join(orderDir, "v1", "order-lifecycle.yaml")),
     (e: unknown) => e instanceof SpecError && e.rule === "spec-version",
   );
 });

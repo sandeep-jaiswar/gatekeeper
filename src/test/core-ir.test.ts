@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildIR, canonicalJson, irJson } from "../ir.js";
-import { mutatedSpec, orderPath, orderSpec, personPath, specDir } from "./core-fixtures.js";
+import { mutatedSpec, orderDir, orderPath, orderSpec, personPath } from "./core-fixtures.js";
 import { loadSpec } from "../spec.js";
 
 const spec = orderSpec();
@@ -98,7 +98,7 @@ test("abiVersion changes when an assignment changes", () => {
 });
 
 test("the emitted file on disk parses as IR v2", () => {
-  const onDisk = JSON.parse(readFileSync(join(specDir, "order-lifecycle.ir.json"), "utf8"));
+  const onDisk = JSON.parse(readFileSync(join(orderDir, "order-lifecycle.ir.json"), "utf8"));
   assert.equal(onDisk.ir, 2);
   assert.equal(typeof onDisk.abiVersion, "number");
 });

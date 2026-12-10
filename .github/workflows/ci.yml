@@ -1,7 +1,9 @@
 name: ci
 
-# The v2 conformance gate (docs/plan/09-generic-gate.md). The v1 bindings (TypeScript and C# adapters, the
-# multi-platform java-orders sample) are legacy: their files stay in the tree but nothing here builds them.
+# The conformance gate (docs/plan/09-generic-gate.md). The core, the counter example and the Java sample are
+# domain-neutral. The order and person examples live under examples/ and are checked by the same jobs.
+# The v1 bindings (TypeScript and C# adapters, the multi-platform java-orders sample) are legacy: their files
+# stay in the tree but nothing here builds them.
 
 on:
   push:
@@ -13,7 +15,7 @@ permissions:
 
 jobs:
   core:
-    name: core (spec validation, checker, traces, IR, report)
+    name: core (validation, checker, traces, IR, report, drift)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,18 +26,25 @@ jobs:
       - run: npm ci
       - name: unit tests
         run: npm test
-      - name: validate, check, replay and report the example specs
+      - name: validate and check the specs
         run: |
+          node dist/cli.js validate spec/counter.yaml
+          node dist/cli.js check spec/counter.yaml
           for s in order-lifecycle person-lifecycle; do
-            node dist/cli.js validate spec/$s.yaml
-            node dist/cli.js check spec/$s.yaml
+            node dist/cli.js validate examples/$s/spec/$s.yaml
+            node dist/cli.js check examples/$s/spec/$s.yaml
           done
-          node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
-          node dist/cli.js replay spec/person-lifecycle.yaml --traces spec/person-traces
-          node dist/cli.js report spec/order-lifecycle.yaml --traces spec/traces --min-coverage 1 \
-            --junit build/order-lifecycle.junit.xml --json build/order-lifecycle.json
-          node dist/cli.js report spec/person-lifecycle.yaml --traces spec/person-traces --min-coverage 1 \
-            --junit build/person-lifecycle.junit.xml --json build/person-lifecycle.json
+      - name: replay the trace sets and report transition coverage
+        run: |
+          node dist/cli.js replay spec/counter.yaml --traces examples/java-counter/traces
+          node dist/cli.js report spec/counter.yaml --traces examples/java-counter/traces --min-coverage 1 \
+            --junit build/counter.junit.xml --json build/counter.json
+          node dist/cli.js replay examples/order-lifecycle/spec/order-lifecycle.yaml --traces examples/order-lifecycle/spec/traces
+          node dist/cli.js report examples/order-lifecycle/spec/order-lifecycle.yaml --traces examples/order-lifecycle/spec/traces \
+            --min-coverage 1 --junit build/order-lifecycle.junit.xml --json build/order-lifecycle.json
+          node dist/cli.js replay examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces
+          node dist/cli.js report examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces \
+            --min-coverage 1 --junit build/person-lifecycle.junit.xml --json build/person-lifecycle.json
       - name: negative fixtures are rejected with the right rule
         run: |
           for f in spec/invalid/*.yaml; do
@@ -47,19 +56,22 @@ jobs:
       - name: committed IR, Lean and C files match the specs (drift check)
         # Porcelain status lists modified and untracked files alike; git diff --exit-code would miss new files.
         run: |
+          node dist/cli.js ir spec/counter.yaml --out spec/counter.ir.json
+          node dist/cli.js lean spec/counter.ir.json --out lean --native native --no-prove
           for s in order-lifecycle person-lifecycle; do
-            node dist/cli.js ir spec/$s.yaml --out spec/$s.ir.json
-            node dist/cli.js lean spec/$s.ir.json --out lean --native native --no-prove
+            d=examples/$s
+            node dist/cli.js ir $d/spec/$s.yaml --out $d/spec/$s.ir.json
+            node dist/cli.js lean $d/spec/$s.ir.json --out $d/lean --native $d/native --no-prove
           done
-          changed="$(git status --porcelain --untracked-files=all -- lean native spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
+          changed="$(git status --porcelain --untracked-files=all -- lean native spec/counter.ir.json examples/*/spec/*.ir.json examples/*/lean examples/*/native)"
           if [ -n "$changed" ]; then
             echo "$changed"
-            echo "Generated files are stale or not committed. Regenerate with: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json, then node dist/cli.js lean <spec>.ir.json --out lean --native native"
+            echo "Generated files are stale or not committed. Regenerate with: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json, then node dist/cli.js lean <spec>.ir.json --out <dir> --native <dir>"
             exit 1
           fi
 
   lean:
-    name: Lean proofs
+    name: Lean proofs (core counter, order and person examples)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,23 +80,22 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
           sh elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: lake build (type-checks the models and checks every proof)
-        working-directory: lean
-        run: lake build
+      - name: lake build (type-checks each model and checks every proof)
+        run: |
+          for d in lean examples/order-lifecycle/lean examples/person-lifecycle/lean; do
+            (cd "$d" && lake build)
+          done
       - name: no sorry, admit or axiom in the generated proofs
         run: |
-          if grep -rnE "\b(sorry|admit)\b|^axiom " lean/Gatekeeper; then
+          if grep -rnE "\b(sorry|admit)\b|^axiom " lean/Gatekeeper examples/*/lean/Gatekeeper; then
             echo "unproven declaration found"; exit 1
           fi
 
   native:
-    name: native library and trace replay through the C ABI
+    name: native libraries and trace replay through the C ABI
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -93,23 +104,34 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
           sh elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: lake build (produces Lean C output)
+      - name: lake build (produces the Lean C output)
         working-directory: lean
         run: lake build
-      - name: build the shared library for each spec
+      - name: build and run the counter's C ABI test
         run: |
           LEAN_PREFIX="$(cd lean && lean --print-prefix)"
-          IR="$PWD/lean/.lake/build/ir"
-          for p in gk_order_lifecycle gk_person_lifecycle; do
-            cmake -S native -B build/$p -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" -DGK_SPEC=$p -DGK_C_TEST=
-            cmake --build build/$p
-          done
-      - name: replay the traces through the shared library (order and person)
+          cmake -S native -B build/counter -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$PWD/lean/.lake/build/ir"
+          cmake --build build/counter
+          ctest --test-dir build/counter --output-on-failure
+      - name: build the shared library for the order and person examples
         run: |
-          python3 tools/native_replay.py build/gk_order_lifecycle/libgk_order_lifecycle.so \
-            spec/order-lifecycle.ir.json spec/traces
-          python3 tools/native_replay.py build/gk_person_lifecycle/libgk_person_lifecycle.so \
-            spec/person-lifecycle.ir.json spec/person-traces
+          for s in order-lifecycle person-lifecycle; do
+            d=examples/$s
+            (cd $d/lean && lake build)   # the C output the library links comes from this build
+            LEAN_PREFIX="$(cd $d/lean && lean --print-prefix)"
+            # The C prefix comes from the IR, the one place the rule lives (src/ir.ts cPrefixOf).
+            prefix="$(node -p "JSON.parse(require('fs').readFileSync('$d/spec/$s.ir.json','utf8')).cPrefix")"
+            cmake -S native -B build/$s -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$PWD/$d/lean/.lake/build/ir" \
+              -DGK_SHIM_DIR="$PWD/$d/native" -DGK_SPEC="$prefix" -DGK_C_TEST=
+            cmake --build build/$s
+          done
+      - name: replay the trace sets through each shared library
+        run: |
+          python3 tools/native_replay.py build/counter/libgk_counter.so spec/counter.ir.json examples/java-counter/traces
+          python3 tools/native_replay.py build/order-lifecycle/libgk_order_lifecycle.so \
+            examples/order-lifecycle/spec/order-lifecycle.ir.json examples/order-lifecycle/spec/traces
+          python3 tools/native_replay.py build/person-lifecycle/libgk_person_lifecycle.so \
+            examples/person-lifecycle/spec/person-lifecycle.ir.json examples/person-lifecycle/spec/traces
 
   java-counter:
     # The domain-neutral sample: the generated conformance test runs the team's implementation through the trace
