@@ -7,6 +7,12 @@
 cmake_minimum_required(VERSION 3.16)
 project(gatekeeper_native C)
 
+# Lean's generated C is only fast when optimised. Without this, a plain `cmake -B build` compiles it at -O0,
+# which made each step call about 15x slower in the order-lifecycle spike.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 set(LEAN_PREFIX "" CACHE PATH "Lean toolchain prefix (lean --print-prefix)")
 set(LEAN_IR_DIR "" CACHE PATH "Lake IR output directory containing Gatekeeper/**/*.c")
 
