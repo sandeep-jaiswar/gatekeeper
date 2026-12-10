@@ -425,6 +425,12 @@ int ${cPrefix}_init(void) {
 
 ${cPrefix}_result ${cPrefix}_step(${cPrefix}_state s, uint8_t event, uint64_t qty) {
   ${cPrefix}_result r;
+  /* Without a running Lean runtime the model cannot be evaluated: refuse the event and leave the state as it is. */
+  if (${cPrefix}_init() != 0) {
+    r.applied = 0;
+    r.next = s;
+    return r;
+  }
   uint8_t args_status = s.status;
 ${intFieldNames.map((f) => `  uint64_t args_${toSnake(f)} = s.${toSnake(f)};`).join("\n")}
   r.applied = ${toSnake(spec.name)}_applied(args_status${intFieldNames.map((f) => `, args_${toSnake(f)}`).join("")}, event, qty);

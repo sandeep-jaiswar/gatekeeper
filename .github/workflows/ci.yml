@@ -87,11 +87,30 @@ jobs:
         run: ctest --test-dir build/native --output-on-failure
 
   java:
-    # Java 21 end to end on Linux x64: the plugin, the generated binding, the JNI library and the sample tests.
-    # The JNI library is bundled with the Lean runtime (libleanshared.so, ~240 MB) under META-INF/native/linux-x64/,
-    # and the tests load it from there, with no override and no Lean path in the library's RUNPATH.
-    name: Java 21 (plugin, sample project, JNI library)
-    runs-on: ubuntu-latest
+    # Java 21 end to end on each native platform: the plugin, the generated binding, the JNI library bundled with
+    # the Lean runtime, and the sample tests loading that library from the jar with no override.
+    name: Java 21 (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+            native: build/jni
+            library: libgk_order_lifecycle_jni.so
+          - os: windows-latest
+            platform: win-x64
+            native: build/jni-win
+            library: gk_order_lifecycle_jni.dll
+          - os: macos-latest
+            platform: osx-arm64
+            native: build/jni-osx-arm64
+            library: libgk_order_lifecycle_jni.dylib
+          - os: macos-15-intel
+            platform: osx-x64
+            native: build/jni-osx-x64
+            library: libgk_order_lifecycle_jni.dylib
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -99,23 +118,50 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: MSVC developer environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: install ninja (Windows native build)
+        if: runner.os == 'Windows'
+        run: python -m pip install ninja
       - name: install elan (Lean toolchain manager)
+        shell: bash
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            curl -sSfL https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-pc-windows-msvc.tar.gz -o elan.tar.gz
+            tar xzf elan.tar.gz
+            ./elan-init.exe -y --default-toolchain none
+          else
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+            sh elan-init.sh -y --default-toolchain none
+          fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: lake build (produces the Lean C output the JNI library links)
+        shell: bash
         working-directory: lean
         run: lake build
       - name: build and test the plugin
+        shell: bash
         run: mvn -B -f adapters/java/pom.xml verify
       - name: install the plugin so the sample project can resolve it
+        shell: bash
         run: mvn -B -f adapters/java/gatekeeper-maven-plugin/pom.xml install -DskipTests
       - name: generate the JNI glue and the binding for the sample
+        shell: bash
         run: mvn -B -f examples/java-orders/pom.xml generate-sources
       - name: build the JNI library
-        run: bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c build/jni
+        shell: bash
+        env:
+          CMAKE_GENERATOR: ${{ runner.os == 'Windows' && 'Ninja' || '' }}
+        run: bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c ${{ matrix.native }}
       - name: sample project tests, loading the bundled native library from the jar resources
+        shell: bash
         run: mvn -B -f examples/java-orders/pom.xml verify
       - name: conformance suite (reference passes, broken copy fails as expected)
-        run: bash adapters/conformance/run-java.sh "$PWD/build/jni/libgk_order_lifecycle_jni.so"
+        shell: bash
+        run: |
+          lib="$PWD/${{ matrix.native }}/${{ matrix.library }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then lib="$(cygpath -m "$lib")"; fi
+          bash adapters/conformance/run-java.sh "$lib"

@@ -112,6 +112,18 @@ elseif(WIN32)
   add_custom_command(TARGET gk_order_lifecycle POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GK_LEAN_RUNTIME_DLLS} "$<TARGET_FILE_DIR:gk_order_lifecycle>"
   )
+elseif(APPLE AND GK_JNI_SOURCE)
+  # macOS portable JNI bundle: the Lean runtime dylibs are copied beside the library, and macos-bundle.cmake rewrites
+  # their references to @loader_path, so the bundle does not depend on the toolchain's location.
+  file(GLOB GK_LEAN_RUNTIME_DYLIBS "${LEAN_PREFIX}/lib/lean/libleanshared*.dylib" "${LEAN_PREFIX}/lib/lean/libInit_shared.dylib")
+  if(NOT GK_LEAN_RUNTIME_DYLIBS)
+    message(FATAL_ERROR "no Lean runtime dylibs found under ${LEAN_PREFIX}/lib/lean")
+  endif()
+  set_target_properties(gk_order_lifecycle PROPERTIES BUILD_RPATH "@loader_path")
+  add_custom_command(TARGET gk_order_lifecycle POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GK_LEAN_RUNTIME_DYLIBS} "$<TARGET_FILE_DIR:gk_order_lifecycle>"
+    COMMAND ${CMAKE_COMMAND} "-DDIR=$<TARGET_FILE_DIR:gk_order_lifecycle>" -P "${CMAKE_CURRENT_SOURCE_DIR}/macos-bundle.cmake"
+  )
 else()
   set_target_properties(gk_order_lifecycle PROPERTIES
     BUILD_RPATH "${LEAN_PREFIX}/lib/lean"
@@ -123,7 +135,11 @@ enable_testing()
 add_executable(order_lifecycle_test tests/order_lifecycle_test.c)
 target_include_directories(order_lifecycle_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(order_lifecycle_test PRIVATE gk_order_lifecycle)
-set_target_properties(order_lifecycle_test PROPERTIES
-  BUILD_RPATH "${LEAN_PREFIX}/lib/lean"
-)
+# The test runs from the build folder, beside the library it links; on macOS that is the @loader_path rpath.
+if(APPLE)
+  set(GK_TEST_RPATH "${LEAN_PREFIX}/lib/lean;@loader_path")
+else()
+  set(GK_TEST_RPATH "${LEAN_PREFIX}/lib/lean")
+endif()
+set_target_properties(order_lifecycle_test PROPERTIES BUILD_RPATH "${GK_TEST_RPATH}")
 add_test(NAME order_lifecycle COMMAND order_lifecycle_test)

@@ -59,6 +59,12 @@ int gk_order_lifecycle_init(void) {
 
 gk_order_lifecycle_result gk_order_lifecycle_step(gk_order_lifecycle_state s, uint8_t event, uint64_t qty) {
   gk_order_lifecycle_result r;
+  /* Without a running Lean runtime the model cannot be evaluated: refuse the event and leave the state as it is. */
+  if (gk_order_lifecycle_init() != 0) {
+    r.applied = 0;
+    r.next = s;
+    return r;
+  }
   uint8_t args_status = s.status;
   uint64_t args_filledQty = s.filledQty;
   uint64_t args_orderQty = s.orderQty;
