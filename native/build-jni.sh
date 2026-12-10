@@ -5,7 +5,8 @@
 #   JAVA_HOME  JDK whose headers provide jni.h (JDK 17+; the library itself runs on any JDK 17+)
 #   LEAN_PREFIX  defaults to the elan toolchain pinned in lean/lean-toolchain
 #   CMAKE_GENERATOR  optional, e.g. Ninja (needed on Windows, where the default generator is Visual Studio)
-#   CC  optional C compiler; on Windows use the toolchain's leanc, which matches the Lean runtime's import libraries
+#   CC  optional C compiler; on Windows use clang-cl (MSVC-compatible; the new MSVC rejects some of Lean's generated C)
+#   LINKER  optional linker; on Windows pass the MSVC link.exe, since a Git-for-Windows link on PATH shadows it
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -22,9 +23,11 @@ generator=()
 if [ -n "${CMAKE_GENERATOR:-}" ]; then generator=(-G "$CMAKE_GENERATOR"); fi
 compiler=()
 if [ -n "${CC:-}" ]; then compiler=(-DCMAKE_C_COMPILER="$CC"); fi
+linker=()
+if [ -n "${LINKER:-}" ]; then linker=(-DCMAKE_LINKER="$LINKER"); fi
 
 # The ${arr[@]+...} form keeps empty arrays working under set -u on macOS's bash 3.2.
-cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${compiler[@]}"} \
+cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${compiler[@]}"} ${linker[@]+"${linker[@]}"} \
   -DCMAKE_BUILD_TYPE=Release \
   -DLEAN_PREFIX="$LEAN_PREFIX" \
   -DLEAN_IR_DIR="$repo/lean/.lake/build/ir" \

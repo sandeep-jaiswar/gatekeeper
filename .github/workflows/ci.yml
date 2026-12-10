@@ -155,7 +155,14 @@ jobs:
         shell: bash
         env:
           CMAKE_GENERATOR: ${{ runner.os == 'Windows' && 'Ninja' || '' }}
-        run: bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c ${{ matrix.native }}
+          # Windows: clang-cl (MSVC-compatible; the newer MSVC rejects some of Lean's generated C) and the MSVC linker
+          # (Git's usr/bin\link.exe would otherwise shadow it on PATH).
+          CC: ${{ runner.os == 'Windows' && 'clang-cl' || '' }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export LINKER="$(cygpath -m "$VCToolsInstallDir")bin/Hostx64/x64/link.exe"
+          fi
+          bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c ${{ matrix.native }}
       - name: sample project tests, loading the bundled native library from the jar resources
         shell: bash
         run: mvn -B -f examples/java-orders/pom.xml verify
