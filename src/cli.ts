@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { build } from "./build.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
@@ -199,8 +199,15 @@ function main(argv: string[]): number {
       const r = buildReport(spec, dir, minCoverage);
       const junit = flag(rest, "--junit");
       const json = flag(rest, "--json");
-      if (junit) writeFileSync(junit, junitXml(r));
-      if (json) writeFileSync(json, summaryJson(r));
+      // Reports go to paths the CI job names; create their folders so a fresh checkout works.
+      if (junit) {
+        mkdirSync(dirname(junit), { recursive: true });
+        writeFileSync(junit, junitXml(r));
+      }
+      if (json) {
+        mkdirSync(dirname(json), { recursive: true });
+        writeFileSync(json, summaryJson(r));
+      }
       console.log(
         `${spec.name}: ${r.passed}/${r.traces} traces match, transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
       );

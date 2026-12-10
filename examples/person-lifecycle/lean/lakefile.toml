@@ -1,0 +1,5 @@
+name = "gatekeeper"
+defaultTargets = ["Gatekeeper"]
+
+[[lean_lib]]
+name = "Gatekeeper"

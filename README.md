@@ -24,21 +24,22 @@ No domain vocabulary is built in. The design and the frozen contract are in
 - **Java 21**: generator, JNI bridge, JUnit conformance test, Maven and Gradle plugins. Sample:
   `examples/java-counter` (its negative fixture must fail).
 - **Not yet**: Windows and macOS native builds in CI, the TypeScript and C# bindings (next phases).
-- **Legacy (v1, not built by CI)**: `src/adapters/*.ts`, `adapters/csharp`, `adapters/typescript`,
-  `adapters/person-lifecycle`, `examples/java-orders`, `examples/java-orders-gradle`,
-  `examples/person-service`. They target the v1 spec format and will be ported with their phases.
+- **Legacy (v1, not built by CI)**: the domain bindings and samples moved to `examples/legacy-v1/`
+  (order and person TypeScript and C# bindings, the Java order samples, the person service). They target the
+  v1 spec format and will be ported with their phases. The generators in `src/adapters/` are the v1 code.
 
 ## Quick start
 
 ```
 npm ci
 npm test                                                     # core unit tests
-node dist/cli.js verify spec/order-lifecycle.yaml            # validate + IR + bounded check
-node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
-node dist/cli.js report spec/order-lifecycle.yaml --traces spec/traces --min-coverage 1 \
-  --junit build/order.junit.xml --json build/order.json
-node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json
-node dist/cli.js lean spec/order-lifecycle.ir.json --out lean --native native   # proofs run here
+node dist/cli.js validate spec/counter.yaml
+node dist/cli.js check spec/counter.yaml                     # bounded check; exhaustive for this spec
+node dist/cli.js replay spec/counter.yaml --traces examples/java-counter/traces
+node dist/cli.js report spec/counter.yaml --traces examples/java-counter/traces --min-coverage 1 \
+  --junit build/counter.junit.xml --json build/counter.json
+node dist/cli.js ir spec/counter.yaml --out spec/counter.ir.json
+node dist/cli.js lean spec/counter.ir.json --out lean --native native   # proofs run here
 ```
 
 `report` exit codes: 0 pass, 5 a trace diverges from the model, 8 transition coverage below
@@ -46,14 +47,15 @@ node dist/cli.js lean spec/order-lifecycle.ir.json --out lean --native native   
 
 ## Repository layout
 
-- `spec/` — example specs (v2), trace sets, the IR JSON the generators read, and `spec/invalid/`
-  (fixtures that must be rejected). `spec/v1/` keeps the originals.
-- `src/` — TypeScript core: spec loader and validator, expressions, interpreter, checker, traces,
-  IR, report, and the Lean generator (`lean.ts`).
-- `lean/` — Lean project. `Gatekeeper/<Spec>/` is generated, proofs included.
-- `native/` — generated C header and shim per spec; `tests/` holds the C ABI test.
+- `spec/` — the core's neutral example (`counter.yaml`, its IR), and `spec/invalid/` (fixtures that
+  must be rejected).
+- `examples/java-counter/` — the Java 21 sample with its trace set and a negative fixture.
+- `examples/order-lifecycle/`, `examples/person-lifecycle/` — domain examples: spec, IR, traces, and their
+  own Lean project and native output (`spec/v1/` keeps the v1 originals of order-lifecycle).
+- `src/` — TypeScript core: spec loader and validator, expressions, interpreter, checker, traces, IR,
+  report, and the Lean generator (`lean.ts`).
+- `lean/`, `native/` — the core's own Lean project and C output, generated from `spec/counter.ir.json`.
 - `adapters/java/` — code generator, Maven plugin, Gradle plugin.
-- `examples/java-counter/` — domain-neutral Java sample, with a negative fixture.
 - `tools/native_replay.py` — replays a trace directory through a built shared library.
 - `.github/workflows/ci.yml` — core, Lean, native and Java-sample jobs.
 
@@ -61,7 +63,7 @@ node dist/cli.js lean spec/order-lifecycle.ir.json --out lean --native native   
 
 - The bounded checker is exhaustive only where the parameter domains are small. Otherwise it samples
   and says so; the Lean proof is the guarantee for all states.
-- The example `order-lifecycle` traces cover every transition (the report gates on 100%). Coverage
-  of a team's traces is that team's responsibility; the report measures it.
+- The example traces cover every transition of their spec (the report gates on 100%). Coverage of a
+  team's own traces is that team's responsibility; the report measures it.
 - The Java Maven plugin was verified with javac and the sample's own build script; the Maven path is
   exercised for the first time by CI.

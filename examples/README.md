@@ -1,13 +1,14 @@
 # Examples
 
-Worked examples that show one spec driving three production implementations.
+Each example is a self-contained spec with its own traces, and the Lean and native output generated from it.
+None of them is part of the core. The core's neutral example is `spec/counter.yaml`.
 
-| Example              | Language   | Status  | Plan       |
-|----------------------|------------|---------|------------|
-| `java-orders/`       | Java 17+   | planned | J4         |
-| `typescript-orders/` | TypeScript | planned | T4         |
-| `csharp-orders/`     | C# / .NET  | planned | C4         |
+| Example | What it shows | Status |
+|---------|---------------|--------|
+| `java-counter/` | A team's Java implementation checked by the generated JUnit conformance test, including a negative fixture | built and tested in CI |
+| `order-lifecycle/` | A spec with bounded integer quantities, guards and invariants, with its own Lean project and native library | built and tested in CI |
+| `person-lifecycle/` | A small spec with a terminal state | built and tested in CI |
+| `legacy-v1/` | The v1 bindings and samples (TypeScript and C# bindings, Java order samples, a person service) | not built; ported in later phases |
 
-Each example uses the same `spec/order-lifecycle.yaml` and the same trace files, so the
-three verdicts can be compared directly. Phase 4 in the [roadmap](../docs/plan/07-roadmap.md)
-requires the three to produce identical results on the same trace set.
+To run an example's gate, follow the commands in the root README, replacing `spec/counter.yaml` with the
+example's spec under `examples/<name>/spec/`.

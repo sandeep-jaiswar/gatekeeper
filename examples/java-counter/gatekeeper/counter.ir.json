@@ -1,70 +1,301 @@
 {
   "ir": 2,
   "spec": "counter",
-  "abiVersion": 1592593409,
+  "abiVersion": 2943966065,
   "enums": [
-    { "name": "Phase", "members": ["IDLE", "RUNNING", "DONE"] }
+    {
+      "name": "Phase",
+      "members": [
+        "IDLE",
+        "RUNNING",
+        "DONE"
+      ]
+    }
   ],
   "fields": [
-    { "name": "phase", "slot": 0, "type": "enum", "enum": "Phase", "initial": 0, "min": "0", "max": "2" },
-    { "name": "count", "slot": 1, "type": "int", "initial": "0", "min": "0", "max": "10" },
-    { "name": "armed", "slot": 2, "type": "bool", "initial": 0, "min": "0", "max": "1" }
+    {
+      "name": "phase",
+      "slot": 0,
+      "type": "enum",
+      "enum": "Phase",
+      "initial": 0,
+      "min": "0",
+      "max": "2"
+    },
+    {
+      "name": "count",
+      "slot": 1,
+      "type": "int",
+      "initial": "0",
+      "min": "0",
+      "max": "10"
+    },
+    {
+      "name": "armed",
+      "slot": 2,
+      "type": "bool",
+      "initial": 0,
+      "min": "0",
+      "max": "1"
+    }
   ],
   "events": [
-    { "name": "Start", "index": 0, "params": [] },
-    { "name": "Tick", "index": 1,
-      "params": [ { "name": "by", "type": "int", "min": "0", "max": "3" } ] }
+    {
+      "name": "Start",
+      "index": 0,
+      "params": []
+    },
+    {
+      "name": "Tick",
+      "index": 1,
+      "params": [
+        {
+          "name": "by",
+          "type": "int",
+          "min": "0",
+          "max": "3"
+        }
+      ]
+    }
   ],
   "transitions": [
-    { "index": 0, "event": "Start", "priority": 0,
-      "when": { "k": "bin", "op": "==", "type": "bool",
-                "l": { "k": "ref", "name": "phase", "scope": "field", "type": "Phase" },
-                "r": { "k": "enum", "enum": "Phase", "member": "IDLE", "type": "Phase" } },
+    {
+      "index": 0,
+      "event": "Start",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "==",
+        "l": {
+          "k": "ref",
+          "name": "phase",
+          "scope": "field",
+          "type": "Phase"
+        },
+        "r": {
+          "k": "enum",
+          "enum": "Phase",
+          "member": "IDLE",
+          "type": "Phase"
+        },
+        "type": "bool"
+      },
       "set": [
-        { "field": "phase", "expr": { "k": "enum", "enum": "Phase", "member": "RUNNING", "type": "Phase" } },
-        { "field": "armed", "expr": { "k": "bool", "v": true, "type": "bool" } }
-      ] },
-    { "index": 1, "event": "Tick", "priority": 0,
-      "when": { "k": "bin", "op": "&&", "type": "bool",
-                "l": { "k": "bin", "op": "==", "type": "bool",
-                       "l": { "k": "ref", "name": "phase", "scope": "field", "type": "Phase" },
-                       "r": { "k": "enum", "enum": "Phase", "member": "RUNNING", "type": "Phase" } },
-                "r": { "k": "bin", "op": "<", "type": "bool",
-                       "l": { "k": "bin", "op": "+", "type": "int",
-                              "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
-                              "r": { "k": "ref", "name": "by", "scope": "param", "type": "int" } },
-                       "r": { "k": "int", "v": "10", "type": "int" } } },
+        {
+          "field": "phase",
+          "expr": {
+            "k": "enum",
+            "enum": "Phase",
+            "member": "RUNNING",
+            "type": "Phase"
+          }
+        },
+        {
+          "field": "armed",
+          "expr": {
+            "k": "bool",
+            "v": true,
+            "type": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "event": "Tick",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "&&",
+        "l": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "phase",
+            "scope": "field",
+            "type": "Phase"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "Phase",
+            "member": "RUNNING",
+            "type": "Phase"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "<",
+          "l": {
+            "k": "bin",
+            "op": "+",
+            "l": {
+              "k": "ref",
+              "name": "count",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "ref",
+              "name": "by",
+              "scope": "param",
+              "type": "int"
+            },
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "10",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
       "set": [
-        { "field": "count", "expr": { "k": "bin", "op": "+", "type": "int",
-            "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
-            "r": { "k": "ref", "name": "by", "scope": "param", "type": "int" } } }
-      ] },
-    { "index": 2, "event": "Tick", "priority": 0,
-      "when": { "k": "bin", "op": "&&", "type": "bool",
-                "l": { "k": "bin", "op": "==", "type": "bool",
-                       "l": { "k": "ref", "name": "phase", "scope": "field", "type": "Phase" },
-                       "r": { "k": "enum", "enum": "Phase", "member": "RUNNING", "type": "Phase" } },
-                "r": { "k": "bin", "op": "==", "type": "bool",
-                       "l": { "k": "bin", "op": "+", "type": "int",
-                              "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
-                              "r": { "k": "ref", "name": "by", "scope": "param", "type": "int" } },
-                       "r": { "k": "int", "v": "10", "type": "int" } } },
+        {
+          "field": "count",
+          "expr": {
+            "k": "bin",
+            "op": "+",
+            "l": {
+              "k": "ref",
+              "name": "count",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "ref",
+              "name": "by",
+              "scope": "param",
+              "type": "int"
+            },
+            "type": "int"
+          }
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "event": "Tick",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "&&",
+        "l": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "phase",
+            "scope": "field",
+            "type": "Phase"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "Phase",
+            "member": "RUNNING",
+            "type": "Phase"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "bin",
+            "op": "+",
+            "l": {
+              "k": "ref",
+              "name": "count",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "ref",
+              "name": "by",
+              "scope": "param",
+              "type": "int"
+            },
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "10",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
       "set": [
-        { "field": "count", "expr": { "k": "int", "v": "10", "type": "int" } },
-        { "field": "phase", "expr": { "k": "enum", "enum": "Phase", "member": "DONE", "type": "Phase" } }
-      ] }
+        {
+          "field": "count",
+          "expr": {
+            "k": "int",
+            "v": "10",
+            "type": "int"
+          }
+        },
+        {
+          "field": "phase",
+          "expr": {
+            "k": "enum",
+            "enum": "Phase",
+            "member": "DONE",
+            "type": "Phase"
+          }
+        }
+      ]
+    }
   ],
   "invariants": [
-    { "name": "count-within-bounds",
-      "expr": { "k": "bin", "op": "&&", "type": "bool",
-                "l": { "k": "bin", "op": ">=", "type": "bool",
-                       "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
-                       "r": { "k": "int", "v": "0", "type": "int" } },
-                "r": { "k": "bin", "op": "<=", "type": "bool",
-                       "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
-                       "r": { "k": "int", "v": "10", "type": "int" } } } }
+    {
+      "name": "count_within_bounds",
+      "expr": {
+        "k": "bin",
+        "op": "&&",
+        "l": {
+          "k": "bin",
+          "op": ">=",
+          "l": {
+            "k": "ref",
+            "name": "count",
+            "scope": "field",
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "0",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "<=",
+          "l": {
+            "k": "ref",
+            "name": "count",
+            "scope": "field",
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "10",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      }
+    }
   ],
-  "bounds": { "depth": "6", "maxTraces": "10000" },
+  "bounds": {
+    "depth": "6",
+    "maxTraces": "10000"
+  },
   "cPrefix": "gk_counter",
   "cStateSlots": 3,
   "cMaxParams": 1

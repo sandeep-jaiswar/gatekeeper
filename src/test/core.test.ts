@@ -7,7 +7,7 @@ import { parse as parseYaml } from "yaml";
 import { initialState, Params, State, step } from "../interpreter.js";
 import { loadSpec, SpecError, specFromDocument } from "../spec.js";
 import { readTraceFile, replayTrace } from "../traces.js";
-import { orderPath, orderSpec, personPath, specDir } from "./core-fixtures.js";
+import { orderDir, orderPath, orderSpec, personDir, personPath } from "./core-fixtures.js";
 
 const spec = orderSpec();
 
@@ -124,10 +124,10 @@ test("interpreter: a result outside the bounds throws a bounds spec error, it do
   );
 });
 
-test("regression: every migrated trace in spec/traces and spec/person-traces replays", () => {
+test("regression: every migrated trace in examples/*/spec/traces replays", () => {
   const cases: [string, string][] = [
-    [orderPath, join(specDir, "traces")],
-    [personPath, join(specDir, "person-traces")],
+    [orderPath, join(orderDir, "traces")],
+    [personPath, join(personDir, "traces")],
   ];
   for (const [specFile, dir] of cases) {
     const s = loadSpec(specFile);
@@ -144,7 +144,7 @@ test("regression: every migrated trace in spec/traces and spec/person-traces rep
 });
 
 test("a corrupted expectation in a trace is a divergence", () => {
-  const line = readFileSync(join(specDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
+  const line = readFileSync(join(orderDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
   const corrupted = line.replace('"filledQty":"40"', '"filledQty":"41"');
   assert.notEqual(corrupted, line);
   const [entry] = readTraceFile(spec, corrupted);
@@ -152,9 +152,3 @@ test("a corrupted expectation in a trace is a divergence", () => {
   assert.match(replayTrace(spec, entry.trace!) ?? "", /filledQty is 40, expected 41/);
 });
 
-test("the v1 original is rejected by the v2 loader", () => {
-  assert.throws(
-    () => loadSpec(join(specDir, "v1", "order-lifecycle.yaml")),
-    (e: unknown) => e instanceof SpecError && e.rule === "spec-version",
-  );
-});

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeTrace, encodeTrace, randomWalks, readTraceFile, replayTrace, TraceError, witnessTraces } from "../traces.js";
-import { orderSpec, specDir } from "./core-fixtures.js";
+import { orderDir, orderSpec } from "./core-fixtures.js";
 
 const spec = orderSpec();
-const sample = readFileSync(join(specDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
+const sample = readFileSync(join(orderDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
 
 test("round trip: decode then encode reproduces the migrated line exactly", () => {
   assert.equal(encodeTrace(spec, decodeTrace(spec, sample)), sample);
@@ -56,8 +56,8 @@ test("replay: a result that disagrees with the reference interpreter is a diverg
 });
 
 test("replay: every migrated trace replays against the interpreter", () => {
-  for (const f of readdirSync(join(specDir, "traces"))) {
-    for (const entry of readTraceFile(spec, readFileSync(join(specDir, "traces", f), "utf8"))) {
+  for (const f of readdirSync(join(orderDir, "traces"))) {
+    for (const entry of readTraceFile(spec, readFileSync(join(orderDir, "traces", f), "utf8"))) {
       assert.equal(replayTrace(spec, entry.trace!), undefined, `${f}:${entry.line}`);
     }
   }

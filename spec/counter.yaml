@@ -1,0 +1,33 @@
+spec: 2
+name: counter
+description: A counter that starts once, counts to ten in steps, and then finishes. Domain-neutral example.
+
+enums:
+  Phase: [IDLE, RUNNING, DONE]
+
+fields:
+  phase: { type: enum, of: Phase, initial: IDLE }
+  count: { type: int, min: 0, max: 10, initial: 0 }
+  armed: { type: bool, initial: false }
+
+events:
+  Start: {}
+  Tick:
+    by: { type: int, min: 0, max: 3 }
+
+transitions:
+  - on: Start
+    when: phase == IDLE
+    set: { phase: RUNNING, armed: true }
+  - on: Tick
+    when: phase == RUNNING && count + by < 10
+    set: { count: count + by }
+  - on: Tick
+    when: phase == RUNNING && count + by == 10
+    set: { count: 10, phase: DONE }
+
+invariants:
+  - name: count_within_bounds
+    expr: count >= 0 && count <= 10
+
+bounds: { depth: 6, maxTraces: 10000 }
