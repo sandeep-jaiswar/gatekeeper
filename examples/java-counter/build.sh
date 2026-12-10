@@ -22,12 +22,14 @@ pom_version() { # pom_version <pom> <property>
   [ -n "$v" ] || { echo "no <$2> in $1" >&2; exit 1; }
   printf '%s' "$v"
 }
-jackson_version="$(pom_version "$repo/adapters/java/gatekeeper-codegen/pom.xml" jackson.version)"
+codegen_pom="$repo/adapters/java/gatekeeper-codegen/pom.xml"
+jackson_version="$(pom_version "$codegen_pom" jackson.version)"
+jackson_annotations_version="$(pom_version "$codegen_pom" jackson.annotations.version)"
 junit_version="$(pom_version "$here/pom.xml" junit.version)"
 
 jackson="$m2/com/fasterxml/jackson/core/jackson-databind/$jackson_version/jackson-databind-$jackson_version.jar"
 jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-core/$jackson_version/jackson-core-$jackson_version.jar"
-jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-annotations/$jackson_version/jackson-annotations-$jackson_version.jar"
+jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-annotations/$jackson_annotations_version/jackson-annotations-$jackson_annotations_version.jar"
 # JUnit 6 ships every module at one version; opentest4j and apiguardian are the fixed companions it pulls in.
 junit="$m2/org/junit/jupiter/junit-jupiter-api/$junit_version/junit-jupiter-api-$junit_version.jar"
 junit="$junit:$m2/org/junit/jupiter/junit-jupiter-engine/$junit_version/junit-jupiter-engine-$junit_version.jar"
