@@ -359,17 +359,22 @@ ${intFieldNames
 /* Lean runtime and module initialisers, emitted by the Lean C backend. */
 /* Same sequence as the main() that Lean's C backend emits for an executable. */
 extern void lean_initialize_runtime_module(void);
-/* Root module initialiser: initialises every imported Gatekeeper module, as lake's own executables do. */
-extern void *initialize_Gatekeeper(uint8_t builtin, void *world);
+/* Root module initialiser for the Lake package "gatekeeper": initialises every imported module, as lake's own executables do. */
+extern lean_object *initialize_gatekeeper_Gatekeeper(uint8_t builtin);
 
 static int initialised = 0;
 
 void ${cPrefix}_init(void) {
   if (initialised) return;
   lean_initialize_runtime_module();
-  lean_object *res = initialize_Gatekeeper(1, lean_io_mk_world());
+  lean_object *res = initialize_gatekeeper_Gatekeeper(1);
   lean_io_mark_end_initialization();
-  (void)res;
+  if (lean_io_result_is_error(res)) {
+    lean_io_result_show_error(res);
+    lean_dec_ref(res);
+    return;
+  }
+  lean_dec_ref(res);
   initialised = 1;
 }
 

@@ -19,7 +19,8 @@ const spec = loadSpec(specPath);
 function withSpec(mutate: (yaml: string) => string): string {
   const dir = mkdtempSync(join(tmpdir(), "gk-"));
   const file = join(dir, "spec.yaml");
-  writeFileSync(file, mutate(readFileSync(specPath, "utf8")));
+  // Normalise line endings so the string edits below match on Windows checkouts (core.autocrlf).
+  writeFileSync(file, mutate(readFileSync(specPath, "utf8").replace(/\r\n/g, "\n")));
   return file;
 }
 
