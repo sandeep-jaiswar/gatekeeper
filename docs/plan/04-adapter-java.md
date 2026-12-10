@@ -115,4 +115,4 @@ Not yet done:
   runtime DLLs' exports (native/windows-import-lib.cmake), since the toolchain's import libraries are MinGW-format.
   Windows is not in CI yet. The Linux build has not been tried on macOS.
 - JDK 17 and JDK 22+ runs. The JDK 22+ FFM backend is a follow-up.
-- Gradle plugin (J5).
+- Gradle plugin (J5): done locally. `gatekeeper-gradle-plugin` shares the generator in `gatekeeper-codegen`, and `examples/java-orders-gradle` runs its tests on Linux and Windows. Not published.

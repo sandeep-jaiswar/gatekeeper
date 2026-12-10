@@ -1,4 +1,4 @@
-package io.gatekeeper.maven;
+package io.gatekeeper.codegen;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

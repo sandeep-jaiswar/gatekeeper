@@ -1,4 +1,4 @@
-package io.gatekeeper.maven;
+package io.gatekeeper.codegen;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,7 +14,7 @@ import java.util.Map;
  * the facade with bounds checks, and the bridge class that owns the JNI natives and the loader.
  * Every file is a pure function of the IR, so the output is deterministic.
  */
-final class JavaSources {
+public final class JavaSources {
     /** Fixed package of the bridge class. Its JNI symbols are fixed too, so one native build serves every consumer. */
     static final String BRIDGE_PACKAGE = "io.gatekeeper.bridge";
 
@@ -23,20 +23,20 @@ final class JavaSources {
     private final String prefix; // e.g. OrderLifecycle
     private final String bridge; // e.g. OrderLifecycleBridge
 
-    JavaSources(Ir ir, String pkg) {
+    public JavaSources(Ir ir, String pkg) {
         this.ir = ir;
         this.pkg = pkg;
         this.prefix = Naming.pascal(ir.spec());
         this.bridge = prefix + "Bridge";
     }
 
-    String prefix() { return prefix; }
+    public String prefix() { return prefix; }
     String bridgeClass() { return bridge; }
-    String bridgeFqn() { return BRIDGE_PACKAGE + "." + bridge; }
+    public String bridgeFqn() { return BRIDGE_PACKAGE + "." + bridge; }
     String libraryName() { return ir.cPrefix() + "_jni"; }
 
     /** Writes every main-source file under {@code root}, which is a source root (not the package directory). */
-    void writeMain(Path root) throws IOException {
+    public void writeMain(Path root) throws IOException {
         Path dir = root.resolve(pkg.replace('.', '/'));
         Files.createDirectories(dir);
         for (Ir.EnumType e : ir.enums().values()) {
@@ -52,7 +52,7 @@ final class JavaSources {
     }
 
     /** Writes the test-side files: the JSON reader and the trace replay test. */
-    void writeTest(Path root, Path traces) throws IOException {
+    public void writeTest(Path root, Path traces) throws IOException {
         Path dir = root.resolve(pkg.replace('.', '/'));
         Files.createDirectories(dir);
         write(dir.resolve("GkJson.java"), Naming.render(resource("gatekeeper/GkJson.java.tpl"), Map.of("package", pkg)));

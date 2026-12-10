@@ -15,6 +15,7 @@
   <name>gatekeeper Java adapter (aggregator)</name>
 
   <modules>
+    <module>gatekeeper-codegen</module>
     <module>gatekeeper-maven-plugin</module>
   </modules>
 

@@ -1,5 +1,7 @@
 package io.gatekeeper.maven;
 
+import io.gatekeeper.codegen.Generator;
+
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -10,8 +12,6 @@ import org.apache.maven.project.MavenProject;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 /**
  * Generates the Java 21 binding for one spec from its IR (see {@code gatekeeper ir}):
@@ -54,20 +54,12 @@ public class GenerateMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         try {
-            Ir spec = Ir.read(ir);
-            JavaSources java = new JavaSources(spec, javaPackage);
-
-            java.writeMain(outputDirectory.toPath());
-            Files.createDirectories(nativeOutputDirectory.toPath());
-            Path cFile = nativeOutputDirectory.toPath().resolve(spec.cPrefix() + "_jni.c");
-            Files.writeString(cFile, new JniSource(spec).generate());
+            Generator.Result r = Generator.generate(ir.toPath(), javaPackage, outputDirectory.toPath(),
+                    nativeOutputDirectory.toPath(), testOutputDirectory.toPath(),
+                    traces == null ? null : traces.toPath());
             project.addCompileSourceRoot(outputDirectory.getAbsolutePath());
-
-            if (traces != null) {
-                java.writeTest(testOutputDirectory.toPath(), traces.toPath().toAbsolutePath());
-                project.addTestCompileSourceRoot(testOutputDirectory.getAbsolutePath());
-            }
-            getLog().info("gatekeeper: generated " + javaPackage + "." + java.prefix() + " and " + java.bridgeFqn());
+            if (traces != null) project.addTestCompileSourceRoot(testOutputDirectory.getAbsolutePath());
+            getLog().info("gatekeeper: generated " + javaPackage + "." + r.prefix() + " and " + r.bridgeFqn());
         } catch (IOException e) {
             throw new MojoExecutionException("gatekeeper: cannot generate from " + ir + ": " + e.getMessage(), e);
         }

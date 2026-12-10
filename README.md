@@ -14,7 +14,8 @@ Status:
   binding generators.
 - Done for Java 21 on Linux x64 and Windows x64: Maven plugin generating a JNI binding, sample project with
   the native library bundled in the jar, conformance suite (reference passes, planted defect fails).
-- Not done: macOS native libraries, the JDK 22+ FFM backend, a Gradle plugin.
+- Done: a Gradle plugin (`adapters/java/gatekeeper-gradle-plugin`) sharing the generator with the Maven plugin, with a sample in `examples/java-orders-gradle`.
+- Not done: macOS native libraries (built in CI, not yet verified), the JDK 22+ FFM backend. Nothing is published; the generator and plugins are installed locally.
   The Java check runs in CI on Linux only; Windows was built and tested locally (MSVC, JDK 21).
 
 See [docs/plan](docs/plan/00-overview.md) for the design.

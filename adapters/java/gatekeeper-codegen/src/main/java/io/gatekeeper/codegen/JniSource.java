@@ -1,4 +1,4 @@
-package io.gatekeeper.maven;
+package io.gatekeeper.codegen;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,14 +8,14 @@ import java.util.List;
  * The symbols are named after the fixed bridge class, so the library built from this file can be bundled
  * once per spec and used by any consumer package.
  */
-final class JniSource {
+public final class JniSource {
     private final Ir ir;
 
-    JniSource(Ir ir) {
+    public JniSource(Ir ir) {
         this.ir = ir;
     }
 
-    String generate() {
+    public String generate() {
         String bridge = JavaSources.BRIDGE_PACKAGE + "." + Naming.pascal(ir.spec()) + "Bridge";
         String c = ir.cPrefix();
 

@@ -1,4 +1,4 @@
-package io.gatekeeper.maven;
+package io.gatekeeper.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

@@ -18,3 +18,8 @@ node_modules/
 coverage/
 .gatekeeper/
 *.log
+
+# Gradle caches for the Java adapter and samples
+.gradle/
+!adapters/java/gatekeeper-gradle-plugin/gradle/wrapper/gradle-wrapper.jar
+!examples/java-orders-gradle/gradle/wrapper/gradle-wrapper.jar

@@ -145,9 +145,9 @@ jobs:
       - name: build and test the plugin
         shell: bash
         run: mvn -B -f adapters/java/pom.xml verify
-      - name: install the plugin so the sample project can resolve it
+      - name: install the code generator and the Maven plugin locally (not published)
         shell: bash
-        run: mvn -B -f adapters/java/gatekeeper-maven-plugin/pom.xml install -DskipTests
+        run: mvn -B -f adapters/java/pom.xml install -DskipTests
       - name: generate the JNI glue and the binding for the sample
         shell: bash
         run: mvn -B -f examples/java-orders/pom.xml generate-sources
@@ -159,6 +159,14 @@ jobs:
       - name: sample project tests, loading the bundled native library from the jar resources
         shell: bash
         run: mvn -B -f examples/java-orders/pom.xml verify
+      - name: Gradle plugin tests (TestKit runs in throwaway projects)
+        shell: bash
+        working-directory: adapters/java/gatekeeper-gradle-plugin
+        run: ./gradlew test --console=plain
+      - name: Gradle sample tests, loading the natives bundled by the Gradle plugin
+        shell: bash
+        working-directory: examples/java-orders-gradle
+        run: ./gradlew test --console=plain
       - name: conformance suite (reference passes, broken copy fails as expected)
         shell: bash
         run: |
