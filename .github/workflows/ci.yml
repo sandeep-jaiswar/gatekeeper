@@ -33,26 +33,77 @@ jobs:
         run: |
           node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json
           node dist/cli.js ir spec/person-lifecycle.yaml --out spec/person-lifecycle.ir.json
-          git diff --exit-code -- spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json || {
-            echo "spec IR is stale. Run: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json for each spec"
+          changed="$(git status --porcelain --untracked-files=all -- spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "spec IR is stale or not committed. Run: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json for each spec"
             exit 1
-          }
-      - name: generated files match the specs (drift check)
+          fi
+      - name: generated Lean, C, C# and TypeScript files match the specs (drift check)
+        # `git diff --exit-code` ignores untracked files, so a new generated file that was never committed would
+        # pass. Porcelain status lists modified and untracked files alike, so either one fails the check.
         run: |
           node dist/cli.js lean spec/order-lifecycle.yaml --out lean --native native
           node dist/cli.js lean spec/person-lifecycle.yaml --out lean --native native
-          git diff --exit-code -- lean native || {
-            echo "Generated Lean or C files are stale. Run: node dist/cli.js lean spec/order-lifecycle.yaml"
-            exit 1
-          }
-      - name: generated C# and TypeScript bindings match the spec (drift check)
-        run: |
           node dist/cli.js generate spec/order-lifecycle.yaml --adapter csharp
           node dist/cli.js generate spec/order-lifecycle.yaml --adapter typescript
-          git diff --exit-code -- adapters/csharp adapters/typescript || {
-            echo "Generated C# or TypeScript bindings are stale. Run: node dist/cli.js generate spec/order-lifecycle.yaml --adapter csharp (and --adapter typescript)"
+          node dist/cli.js generate spec/person-lifecycle.yaml --adapter csharp --out adapters/person-lifecycle/csharp --traces spec/person-traces
+          node dist/cli.js generate spec/person-lifecycle.yaml --adapter typescript --out adapters/person-lifecycle/typescript --traces spec/person-traces
+          changed="$(git status --porcelain --untracked-files=all -- lean native adapters spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "Generated files are stale or not committed. Regenerate: node dist/cli.js lean <spec> --out lean --native native;"
+            echo "node dist/cli.js generate <spec> --adapter csharp|typescript (person: add --out adapters/person-lifecycle/<adapter> --traces spec/person-traces); node dist/cli.js ir <spec> --out <spec>.ir.json"
             exit 1
-          }
+          fi
+
+  bindings:
+    # Runs the generated TypeScript (Vitest, Node-API addon) and C# (xUnit, P/Invoke) harnesses against the Lean-compiled
+    # native libraries, for both specs. Nothing else executes these bindings.
+    name: TypeScript and C# bindings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: lake build (produces the Lean C output for both specs)
+        working-directory: lean
+        run: lake build
+      - name: build the native libraries (order-lifecycle and person-lifecycle)
+        run: |
+          LEAN_PREFIX="$(cd lean && lean --print-prefix)"
+          IR="$PWD/lean/.lake/build/ir"
+          cmake -S native -B build/native -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" -DGK_C_TEST=
+          cmake --build build/native
+          cmake -S native -B build/native-person -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" \
+            -DGK_SPEC=gk_person_lifecycle -DGK_C_TEST=
+          cmake --build build/native-person
+      - name: build the TypeScript addons against those libraries
+        run: |
+          cmake -S adapters/typescript -B build/addon-order -DGK_HEADER_DIR="$PWD/native" -DGK_LIB_DIR="$PWD/build/native"
+          cmake --build build/addon-order
+          cmake -S adapters/person-lifecycle/typescript -B build/addon-person -DGK_HEADER_DIR="$PWD/native" \
+            -DGK_LIB_DIR="$PWD/build/native-person"
+          cmake --build build/addon-person
+      - name: TypeScript trace harnesses (Vitest)
+        run: npx vitest run adapters/typescript/trace.test.ts adapters/person-lifecycle/typescript/trace.test.ts
+      - name: C# trace harnesses (xUnit)
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/build/native:${{ github.workspace }}/build/native-person
+        run: |
+          dotnet test adapters/csharp/OrderLifecycle.Tests.csproj
+          dotnet test adapters/person-lifecycle/csharp/PersonLifecycle.Tests.csproj
 
   lean:
     name: Lean proofs

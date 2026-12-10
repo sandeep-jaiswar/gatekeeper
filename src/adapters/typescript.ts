@@ -55,7 +55,7 @@ function pascal(s: string): string {
     .join("");
 }
 
-function buildModel(spec: Spec, out: string): Model {
+function buildModel(spec: Spec, out: string, tracesDir: string): Model {
   const statusField = spec.statusField;
   const statusDef = spec.types[spec.state[statusField].type];
   if (statusDef.kind !== "enum") throw new Error(`typescript adapter: ${statusField} is not an enum`);
@@ -90,7 +90,7 @@ function buildModel(spec: Spec, out: string): Model {
   });
 
   const root = pascal(spec.name.split("-")[0]);
-  const tracesAbs = join(dirname(resolve(spec.file)), "traces");
+  const tracesAbs = resolve(tracesDir);
   const rel = relative(out, tracesAbs);
   return {
     specName: spec.name,
@@ -445,10 +445,14 @@ function readme(m: Model): string {
  * Generates the TypeScript binding for a validated spec into outDir.
  * Returns the absolute paths of the files written.
  */
-export function generateTypescript(spec: Spec, outDir: string): string[] {
+export function generateTypescript(
+  spec: Spec,
+  outDir: string,
+  tracesDir = join(dirname(resolve(spec.file)), "traces"),
+): string[] {
   const out = resolve(outDir);
   mkdirSync(out, { recursive: true });
-  const m = buildModel(spec, out);
+  const m = buildModel(spec, out, tracesDir);
   const files: [string, string][] = [
     ["index.ts", indexTs(m)],
     ["addon.c", addonC(m)],

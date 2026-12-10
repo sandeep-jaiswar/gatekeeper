@@ -172,7 +172,7 @@ function renderTypes(m: Model, ns: string): string {
   };
   add(
     `// ${GENERATED} Source spec: ${m.spec.name}.`,
-    `// Native library: ${m.libName} (C ABI, see native/gk_order_lifecycle.h).`,
+    `// Native library: ${m.libName} (C ABI, see native/${m.libName}.h).`,
     "using System;",
     "using System.Runtime.InteropServices;",
     "",
@@ -313,7 +313,7 @@ function renderTraceTests(m: Model, ns: string): string {
     "",
     `namespace ${ns};`,
     "",
-    "// Replays each file in traces/ (copied from spec/traces at build time) through OrderLifecycle.Apply.",
+    `// Replays each file in traces/ (copied from the spec's trace folder at build time) through ${m.cls}.Apply.`,
     `public class ${m.cls}TraceTests`,
     "{",
     "    // Index is the enum value, which is the status index in the spec.",
@@ -344,7 +344,7 @@ function renderTraceTests(m: Model, ns: string): string {
     "        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(TraceDirectory(), traceFile)));",
     "        JsonElement root = doc.RootElement;",
     "        string name = root.GetProperty(\"name\").GetString();",
-    `        ${m.stateRec} state = OrderLifecycle.InitialState;`,
+    `        ${m.stateRec} state = ${m.cls}.InitialState;`,
     "        int index = 0;",
     "        foreach (JsonElement step in root.GetProperty(\"steps\").EnumerateArray())",
     "        {",
@@ -361,7 +361,7 @@ function renderTraceTests(m: Model, ns: string): string {
     "            " + m.resultType + " result;",
     "            try",
     "            {",
-    "                result = OrderLifecycle.Apply(state, ev, ParamQty(step));",
+    `                result = ${m.cls}.Apply(state, ev, ParamQty(step));`,
     "            }",
     "            catch (ArgumentOutOfRangeException ex)",
     "            {",
@@ -453,13 +453,18 @@ function renderCsproj(m: Model, tracesRel: string): string {
 }
 
 // Writes the C# binding for one spec into outDir and returns the absolute paths written.
-export function generateCSharp(spec: Spec, outDir: string, namespace = "Gatekeeper.Generated"): string[] {
+export function generateCSharp(
+  spec: Spec,
+  outDir: string,
+  namespace = "Gatekeeper.Generated",
+  tracesDir = join(dirname(resolve(spec.file)), "traces"),
+): string[] {
   if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(namespace))
     fail(`invalid namespace ${namespace}`);
   const m = buildModel(spec);
   const out = resolve(outDir);
   mkdirSync(out, { recursive: true });
-  const tracesRel = relative(out, join(dirname(resolve(spec.file)), "traces")).split(sep).join("/");
+  const tracesRel = relative(out, resolve(tracesDir)).split(sep).join("/");
   const files: [string, string][] = [
     [`${m.cls}.g.cs`, renderTypes(m, namespace)],
     [`${m.cls}TraceTests.g.cs`, renderTraceTests(m, namespace)],

@@ -25,7 +25,7 @@ function usage(): never {
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper lean     <spec.yaml> [--out lean] [--native native]
-  gatekeeper generate <spec.yaml> --adapter typescript|csharp [--out <dir>] [--namespace <ns>]
+  gatekeeper generate <spec.yaml> --adapter typescript|csharp [--out <dir>] [--namespace <ns>] [--traces <dir>]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(USAGE);
 }
@@ -175,10 +175,12 @@ function main(argv: string[]): number {
       const out = flag(rest, "--out");
       if (!adapter || !["typescript", "csharp"].includes(adapter)) usage();
       const dir = out ?? join("adapters", adapter);
+      // Default trace folder is spec/traces beside the spec; a spec with its own folder passes --traces.
+      const tracesDir = flag(rest, "--traces");
       const files =
         adapter === "typescript"
-          ? generateTypescript(spec, dir)
-          : generateCSharp(spec, dir, flag(rest, "--namespace"));
+          ? generateTypescript(spec, dir, tracesDir)
+          : generateCSharp(spec, dir, flag(rest, "--namespace"), tracesDir);
       console.log(`wrote ${files.length} ${adapter} files to ${dir}`);
       return OK;
     }

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Gatekeeper.Generated;
 
-// Replays each file in traces/ (copied from spec/traces at build time) through OrderLifecycle.Apply.
+// Replays each file in traces/ (copied from the spec's trace folder at build time) through OrderLifecycle.Apply.
 public class OrderLifecycleTraceTests
 {
     // Index is the enum value, which is the status index in the spec.
