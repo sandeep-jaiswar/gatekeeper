@@ -12,10 +12,10 @@ Status:
 - Done: spec validator, reference interpreter, bounded model checker, trace generator,
   Lean model and proofs, C ABI (Linux), IR for binding generators, C# and TypeScript
   binding generators.
-- Done for Java 21 on Linux x64: Maven plugin generating a JNI binding, sample project with
+- Done for Java 21 on Linux x64 and Windows x64: Maven plugin generating a JNI binding, sample project with
   the native library bundled in the jar, conformance suite (reference passes, planted defect fails).
-- Not done: Windows and macOS native libraries, the JDK 22+ FFM backend, a Gradle plugin.
-  The Java check runs in CI on Linux only.
+- Not done: macOS native libraries, the JDK 22+ FFM backend, a Gradle plugin.
+  The Java check runs in CI on Linux only; Windows was built and tested locally (MSVC, JDK 21).
 
 See [docs/plan](docs/plan/00-overview.md) for the design.
 

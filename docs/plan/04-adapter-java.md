@@ -111,7 +111,8 @@ Built and checked on Linux x64 with JDK 21 (`build/wsl-verify.sh` runs the same 
 Not yet done:
 
 - `verify` goal. The trace harness runs as the generated `<Prefix>TraceTest` under `mvn test`.
-- Windows and macOS natives. The MSVC link fails (Lean's Windows runtime has no MSVC import library), and the
-  Linux build has not been tried on macOS.
+- macOS natives. Windows x64 is built and tested locally: the MSVC build generates import libraries from the Lean
+  runtime DLLs' exports (native/windows-import-lib.cmake), since the toolchain's import libraries are MinGW-format.
+  Windows is not in CI yet. The Linux build has not been tried on macOS.
 - JDK 17 and JDK 22+ runs. The JDK 22+ FFM backend is a follow-up.
 - Gradle plugin (J5).

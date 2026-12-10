@@ -19,6 +19,23 @@
     <gatekeeper.platform>linux-x64</gatekeeper.platform>
   </properties>
 
+  <profiles>
+    <!-- Windows builds its natives into their own directory (build-jni.sh with a separate build dir), so the Linux
+         .so files there are never bundled into the Windows jar. -->
+    <profile>
+      <id>windows-x64</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <gatekeeper.native.dir>${project.basedir}/../../build/jni-win</gatekeeper.native.dir>
+        <gatekeeper.platform>win-x64</gatekeeper.platform>
+      </properties>
+    </profile>
+  </profiles>
+
   <dependencies>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -67,6 +84,9 @@
                   <includes>
                     <include>libgk_*_jni.so</include>
                     <include>libleanshared.so</include>
+                    <include>gk_*_jni.dll</include>
+                    <include>libInit_shared.dll</include>
+                    <include>libleanshared*.dll</include>
                   </includes>
                 </resource>
               </resources>

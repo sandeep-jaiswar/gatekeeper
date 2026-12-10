@@ -41,7 +41,9 @@ if [ "$status" -ne 1 ]; then
   cat "$work/broken.txt"
   exit 1
 fi
-if ! diff -u "$here/expected/java-broken.txt" "$work/broken.txt"; then
+# Java prints the platform line separator (CRLF on Windows); compare with LF on every platform.
+tr -d '\r' < "$work/broken.txt" > "$work/broken-lf.txt"
+if ! diff -u "$here/expected/java-broken.txt" "$work/broken-lf.txt"; then
   echo "broken copy's report differs from expected/java-broken.txt"
   exit 1
 fi

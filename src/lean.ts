@@ -327,20 +327,31 @@ typedef struct {
   ${cPrefix}_state next;
 } ${cPrefix}_result;
 
+/* Exported symbols are visible from the shared library on every platform (dllexport/dllimport on Windows). */
+#if defined(_WIN32)
+#  ifdef ${cPrefix}_EXPORTS
+#    define ${cPrefix.toUpperCase()}_API __declspec(dllexport)
+#  else
+#    define ${cPrefix.toUpperCase()}_API __declspec(dllimport)
+#  endif
+#else
+#  define ${cPrefix.toUpperCase()}_API __attribute__((visibility("default")))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* ABI version of this library, derived from the spec. Bindings compare it with the value they were generated from. */
 #define ${cPrefix.toUpperCase()}_ABI_VERSION ${abiVersion}u
-uint32_t ${cPrefix}_abi_version(void);
+${cPrefix.toUpperCase()}_API uint32_t ${cPrefix}_abi_version(void);
 
 /* Initialises the Lean runtime. Safe to call from any thread, any number of times; the first call does the work.
  * Returns 0 on success and non-zero if the runtime failed to initialise. Call before any other function. */
-int ${cPrefix}_init(void);
+${cPrefix.toUpperCase()}_API int ${cPrefix}_init(void);
 
 /* Applies one event. event: index into the declared events, in spec order. */
-${cPrefix}_result ${cPrefix}_step(${cPrefix}_state s, uint8_t event, uint64_t qty);
+${cPrefix.toUpperCase()}_API ${cPrefix}_result ${cPrefix}_step(${cPrefix}_state s, uint8_t event, uint64_t qty);
 
 #ifdef __cplusplus
 }
