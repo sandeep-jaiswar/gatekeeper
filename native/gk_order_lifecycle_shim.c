@@ -14,21 +14,48 @@ extern void lean_initialize_runtime_module(void);
 /* Root module initialiser for the Lake package "gatekeeper": initialises every imported module, as lake's own executables do. */
 extern lean_object *initialize_gatekeeper_Gatekeeper(uint8_t builtin);
 
-static int initialised = 0;
+uint32_t gk_order_lifecycle_abi_version(void) {
+  return GK_ORDER_LIFECYCLE_ABI_VERSION;
+}
 
-void gk_order_lifecycle_init(void) {
-  if (initialised) return;
+/* Runs the Lean initialisers exactly once per process, even when called concurrently from several threads. */
+static int init_result = -1; /* -1 = not run yet, 0 = ok, 1 = failed */
+
+static void init_body(void) {
   lean_initialize_runtime_module();
   lean_object *res = initialize_gatekeeper_Gatekeeper(1);
   lean_io_mark_end_initialization();
   if (lean_io_result_is_error(res)) {
     lean_io_result_show_error(res);
     lean_dec_ref(res);
+    init_result = 1;
     return;
   }
   lean_dec_ref(res);
-  initialised = 1;
+  init_result = 0;
 }
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK init_once_cb(PINIT_ONCE once, PVOID param, PVOID *context) {
+  (void)once; (void)param; (void)context;
+  init_body();
+  return TRUE;
+}
+int gk_order_lifecycle_init(void) {
+  if (!InitOnceExecuteOnce(&init_once, init_once_cb, NULL, NULL)) return 1;
+  return init_result;
+}
+#else
+#include <pthread.h>
+static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+int gk_order_lifecycle_init(void) {
+  pthread_once(&init_once, init_body);
+  return init_result;
+}
+#endif
 
 gk_order_lifecycle_result gk_order_lifecycle_step(gk_order_lifecycle_state s, uint8_t event, uint64_t qty) {
   gk_order_lifecycle_result r;

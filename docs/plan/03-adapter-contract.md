@@ -6,7 +6,7 @@ language is added.
 ## What a binding provides
 
 1. **Generated C-ABI wrapper** — typed functions in the language that call the native
-   library's `sg_<spec>_*` functions. Generated from `sg_<spec>.h`, never hand-written.
+   library's `gk_<spec>_*` functions. Generated from `gk_<spec>.h`, never hand-written.
 2. **Loader** — finds the native library for the current platform, calls the init
    function once, and checks the library version against the spec version.
 3. **Service-facing API** — a typed object the service uses in place of its own
@@ -19,13 +19,17 @@ language is added.
 ## The C ABI (generated, one per spec)
 
 ```c
-typedef struct { uint8_t status; uint64_t filled_qty; uint64_t order_qty; } sg_order_state;
-typedef struct { uint8_t applied; sg_order_state next; } sg_order_result;
+typedef struct { uint8_t status; uint64_t filledQty; uint64_t orderQty; } gk_order_lifecycle_state;
+typedef struct { uint8_t applied; gk_order_lifecycle_state next; } gk_order_lifecycle_result;
 
-uint32_t       sg_order_lifecycle_abi_version(void);
-void           sg_order_lifecycle_init(void);
-sg_order_result sg_order_lifecycle_step(sg_order_state s, uint8_t event, uint64_t qty);
+uint32_t gk_order_lifecycle_abi_version(void);  /* must equal GK_ORDER_LIFECYCLE_ABI_VERSION */
+int      gk_order_lifecycle_init(void);         /* 0 = ok; safe from any thread, runs once */
+gk_order_lifecycle_result gk_order_lifecycle_step(gk_order_lifecycle_state s, uint8_t event, uint64_t qty);
 ```
+
+The generated header is the source of truth (`native/gk_order_lifecycle.h`). Field names
+follow the spec's state names. `GK_ORDER_LIFECYCLE_ABI_VERSION` is a 32-bit hash of the
+canonical IR (`gatekeeper ir`), so any change to the spec changes it.
 
 - `status` and `event` are indices into the enums declared in the spec.
 - The ABI version is checked at load time. A mismatch is a configuration error, not a

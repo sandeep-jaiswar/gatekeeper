@@ -80,33 +80,34 @@ a proof hint.
 that take and return scalars only:
 
 ```lean
-@[export sg_order_lifecycle_applied]
+@[export gk_order_lifecycle_applied]
 def appliedC (status : UInt8) (filled orderQty : Int64) (ev : UInt8) (qty : Int64) : UInt8 := ...
 
-@[export sg_order_lifecycle_next_status]
+@[export gk_order_lifecycle_next_status]
 def nextStatusC (status : UInt8) (filled orderQty : Int64) (ev : UInt8) (qty : Int64) : UInt8 := ...
 
-@[export sg_order_lifecycle_next_filled]
+@[export gk_order_lifecycle_next_filledQty]
 def nextFilledC (status : UInt8) (filled orderQty : Int64) (ev : UInt8) (qty : Int64) : Int64 := ...
 ```
 
 Lean's `@[export]` returns one value per function, so the generated C shim
-(`sg_order_lifecycle_step`) calls these and packs the results into a flat C struct:
+(`gk_order_lifecycle_step`) calls these and packs the results into a flat C struct:
 
 ```c
-typedef struct { uint8_t applied; uint8_t status; uint64_t filled; uint64_t order_qty; } sg_result;
-sg_result sg_order_lifecycle_step(sg_state s, uint8_t ev, uint64_t qty);
+typedef struct { uint8_t status; uint64_t filledQty; uint64_t orderQty; } gk_order_lifecycle_state;
+typedef struct { uint8_t applied; gk_order_lifecycle_state next; } gk_order_lifecycle_result;
+gk_order_lifecycle_result gk_order_lifecycle_step(gk_order_lifecycle_state s, uint8_t ev, uint64_t qty);
 ```
 
 Design rules for the boundary:
 - status is a `UInt8` index into the enum, never a string;
 - state and parameters are plain integers, so no Lean objects cross the boundary;
 - the public C function returns one flat struct, which is the only shape bindings see;
-- `sg_order_lifecycle_init` initialises the Lean runtime, and every binding calls it once.
+- `gk_order_lifecycle_init` initialises the Lean runtime, and every binding calls it once.
 
 Build: `lake build` produces C code through Lean's C backend, and the generator adds a
 `CMakeLists.txt` that links the Lean runtime and produces one shared library per spec per
-platform (`libsg_order_lifecycle.so`, `.dylib`, `.dll`).
+platform (`libgk_order_lifecycle.so`, `.dylib`, `.dll`).
 
 ## Versioning
 
@@ -116,7 +117,7 @@ A binding built against spec version N refuses to load a library built from vers
 ## Open technical risks (to resolve in the spike)
 
 - **Runtime initialisation.** Lean code needs its runtime initialised once per process.
-  The binding must call the init function before any `sg_` call, including from JVM
+  The binding must call the init function before any `gk_` call, including from JVM
   and Node threads.
 - **Platform builds.** The Lean runtime must link cleanly on Linux, macOS and Windows for
   each target. CI must build all three.

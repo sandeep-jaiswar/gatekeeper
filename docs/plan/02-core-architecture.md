@@ -20,7 +20,7 @@ spec/*.yaml
    │    [4] Lean build (lake) ──► proof results; unsolved obligations with goal text
    │         │
    │         ▼
-   │    [5] C build (CMake) ──► libsg_<spec>.{so,dylib,dll} + sg_<spec>.h
+   │    [5] C build (CMake) ──► libgk_<spec>.{so,dylib,dll} + gk_<spec>.h
    │
    ├──► [6] Reference interpreter (test oracle for the generator, not production)
    │         │

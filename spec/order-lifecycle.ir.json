@@ -1,0 +1,96 @@
+{
+  "ir": 1,
+  "spec": "order-lifecycle",
+  "cPrefix": "gk_order_lifecycle",
+  "statusField": "status",
+  "statusType": "State",
+  "types": {
+    "State": {
+      "kind": "enum",
+      "members": [
+        "DRAFT",
+        "NEW",
+        "ACCEPTED",
+        "PARTIALLY_FILLED",
+        "FILLED",
+        "CANCELLED",
+        "REJECTED"
+      ]
+    },
+    "Qty": {
+      "kind": "int",
+      "min": "0",
+      "max": "1000000000"
+    }
+  },
+  "state": [
+    {
+      "name": "status",
+      "type": "State",
+      "kind": "enum",
+      "initial": "DRAFT",
+      "ctype": "uint8_t"
+    },
+    {
+      "name": "filledQty",
+      "type": "Qty",
+      "kind": "int",
+      "initial": "0",
+      "ctype": "uint64_t",
+      "min": "0",
+      "max": "1000000000"
+    },
+    {
+      "name": "orderQty",
+      "type": "Qty",
+      "kind": "int",
+      "initial": "0",
+      "ctype": "uint64_t",
+      "min": "0",
+      "max": "1000000000"
+    }
+  ],
+  "events": [
+    {
+      "name": "Submit",
+      "index": 0,
+      "params": [
+        {
+          "name": "qty",
+          "type": "Qty",
+          "min": "0",
+          "max": "1000000000"
+        }
+      ]
+    },
+    {
+      "name": "Accept",
+      "index": 1,
+      "params": []
+    },
+    {
+      "name": "Fill",
+      "index": 2,
+      "params": [
+        {
+          "name": "qty",
+          "type": "Qty",
+          "min": "0",
+          "max": "1000000000"
+        }
+      ]
+    },
+    {
+      "name": "Cancel",
+      "index": 3,
+      "params": []
+    },
+    {
+      "name": "Reject",
+      "index": 4,
+      "params": []
+    }
+  ],
+  "cStateStruct": "gk_order_lifecycle_state",
+  "abiVersion": 912844584
+}

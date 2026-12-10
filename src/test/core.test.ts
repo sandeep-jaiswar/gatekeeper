@@ -10,6 +10,7 @@ import { loadSpec, SpecError } from "../spec.js";
 import { initialState, step } from "../interpreter.js";
 import { check } from "../check.js";
 import { generateLean } from "../lean.js";
+import { buildIR, irJson } from "../ir.js";
 import { generateTraces, replay, Trace } from "../traces.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -120,6 +121,33 @@ test("Lean generation is deterministic and names the proof obligations", () => {
   assert.match(a.proofs, /theorem step_preserves/);
   assert.match(a.exports, /@\[export order_lifecycle_applied\]/);
   assert.match(a.header, /gk_order_lifecycle_step/);
+});
+
+test("IR: deterministic, carries bounds and an ABI version that tracks the spec", () => {
+  const a = irJson(spec);
+  assert.equal(a, irJson(spec));
+  const ir = JSON.parse(a);
+  assert.equal(ir.ir, 1);
+  assert.equal(ir.cPrefix, "gk_order_lifecycle");
+  assert.equal(ir.events.map((e: { name: string }) => e.name).join(","), "Submit,Accept,Fill,Cancel,Reject");
+  assert.deepEqual(ir.state.find((f: { name: string }) => f.name === "filledQty").max, "1000000000");
+  assert.equal(typeof ir.abiVersion, "number");
+  assert.ok(ir.abiVersion >= 0 && ir.abiVersion <= 0xffffffff);
+
+  // Changing a bound changes the ABI version, so a stale native library is detected.
+  const changed = loadSpec(withSpec((y) => y.replace("max: 1000000000", "max: 999999999")));
+  assert.notEqual(buildIR(changed).abiVersion, ir.abiVersion);
+});
+
+test("C ABI: header declares abi_version and init returns a status; shim initialises once, thread-safely", () => {
+  const g = generateLean(spec);
+  const version = buildIR(spec).abiVersion;
+  assert.match(g.header, /uint32_t gk_order_lifecycle_abi_version\(void\);/);
+  assert.match(g.header, new RegExp(`GK_ORDER_LIFECYCLE_ABI_VERSION ${version}u`));
+  assert.match(g.header, /int gk_order_lifecycle_init\(void\);/);
+  assert.match(g.shim, /pthread_once\(&init_once, init_body\)/);
+  assert.match(g.shim, /InitOnceExecuteOnce\(&init_once, init_once_cb/);
+  assert.doesNotMatch(g.shim, /static int initialised/);
 });
 
 test("build: a missing toolchain is a configuration error (exit 4), not a proof failure", () => {

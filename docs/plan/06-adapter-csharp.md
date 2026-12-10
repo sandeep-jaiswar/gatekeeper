@@ -8,7 +8,7 @@ back-office and trading systems that run on Windows and Linux.
 ## What the binding does
 
 The service calls the Lean-compiled state machine through P/Invoke against the C ABI in
-`sg_order_lifecycle.h`. No native glue code is needed in C#.
+`gk_order_lifecycle.h`. No native glue code is needed in C#.
 
 ## Packaging
 

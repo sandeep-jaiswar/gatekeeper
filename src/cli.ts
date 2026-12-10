@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { build } from "./build.js";
 import { check } from "./check.js";
+import { irJson } from "./ir.js";
 import { generateLean } from "./lean.js";
 import { loadSpec, SpecError } from "./spec.js";
 import { generateTraces, replay, Trace } from "./traces.js";
@@ -20,6 +21,7 @@ function usage(): never {
   gatekeeper check    <spec.yaml> [--depth N]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
+  gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper lean     <spec.yaml> [--out lean] [--native native]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(USAGE);
@@ -104,6 +106,19 @@ function main(argv: string[]): number {
       const traces = generateTraces(spec, seed, count, length);
       traces.forEach((t, i) => writeFileSync(join(out, `${String(i).padStart(4, "0")}.json`), JSON.stringify(t, null, 2) + "\n"));
       console.log(`wrote ${traces.length} traces to ${out}`);
+      return OK;
+    }
+
+    case "ir": {
+      // Language-neutral description of the spec for binding generators. Deterministic output.
+      const out = flag(rest, "--out");
+      const text = irJson(spec);
+      if (out) {
+        writeFileSync(out, text);
+        console.log(`wrote IR for ${spec.name} to ${out}`);
+      } else {
+        process.stdout.write(text);
+      }
       return OK;
     }
 

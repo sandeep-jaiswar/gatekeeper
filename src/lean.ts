@@ -1,4 +1,5 @@
 import { Expr } from "./expr.js";
+import { buildIR } from "./ir.js";
 import { Spec, Transition } from "./spec.js";
 
 // Code generation for the Lean model, its proofs, and the scalar C export layer.
@@ -37,6 +38,7 @@ const leanIdent = (name: string): string => (["new", "at", "from", "fun"].includ
 export function generateLean(spec: Spec): GeneratedLean {
   const moduleName = toPascal(spec.name);
   const cPrefix = `gk_${toSnake(spec.name)}`;
+  const abiVersion = buildIR(spec).abiVersion;
   const statusEnum = spec.state[spec.statusField].type;
   const members = (spec.types[statusEnum] as { members: string[] }).members;
   const events = Object.keys(spec.events);
@@ -329,8 +331,13 @@ typedef struct {
 extern "C" {
 #endif
 
-/* Initialises the Lean runtime. Call once per process before any other function. */
-void ${cPrefix}_init(void);
+/* ABI version of this library, derived from the spec. Bindings compare it with the value they were generated from. */
+#define ${cPrefix.toUpperCase()}_ABI_VERSION ${abiVersion}u
+uint32_t ${cPrefix}_abi_version(void);
+
+/* Initialises the Lean runtime. Safe to call from any thread, any number of times; the first call does the work.
+ * Returns 0 on success and non-zero if the runtime failed to initialise. Call before any other function. */
+int ${cPrefix}_init(void);
 
 /* Applies one event. event: index into the declared events, in spec order. */
 ${cPrefix}_result ${cPrefix}_step(${cPrefix}_state s, uint8_t event, uint64_t qty);
@@ -362,21 +369,48 @@ extern void lean_initialize_runtime_module(void);
 /* Root module initialiser for the Lake package "gatekeeper": initialises every imported module, as lake's own executables do. */
 extern lean_object *initialize_gatekeeper_Gatekeeper(uint8_t builtin);
 
-static int initialised = 0;
+uint32_t ${cPrefix}_abi_version(void) {
+  return ${cPrefix.toUpperCase()}_ABI_VERSION;
+}
 
-void ${cPrefix}_init(void) {
-  if (initialised) return;
+/* Runs the Lean initialisers exactly once per process, even when called concurrently from several threads. */
+static int init_result = -1; /* -1 = not run yet, 0 = ok, 1 = failed */
+
+static void init_body(void) {
   lean_initialize_runtime_module();
   lean_object *res = initialize_gatekeeper_Gatekeeper(1);
   lean_io_mark_end_initialization();
   if (lean_io_result_is_error(res)) {
     lean_io_result_show_error(res);
     lean_dec_ref(res);
+    init_result = 1;
     return;
   }
   lean_dec_ref(res);
-  initialised = 1;
+  init_result = 0;
 }
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK init_once_cb(PINIT_ONCE once, PVOID param, PVOID *context) {
+  (void)once; (void)param; (void)context;
+  init_body();
+  return TRUE;
+}
+int ${cPrefix}_init(void) {
+  if (!InitOnceExecuteOnce(&init_once, init_once_cb, NULL, NULL)) return 1;
+  return init_result;
+}
+#else
+#include <pthread.h>
+static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+int ${cPrefix}_init(void) {
+  pthread_once(&init_once, init_body);
+  return init_result;
+}
+#endif
 
 ${cPrefix}_result ${cPrefix}_step(${cPrefix}_state s, uint8_t event, uint64_t qty) {
   ${cPrefix}_result r;

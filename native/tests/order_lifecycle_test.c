@@ -21,7 +21,9 @@ static gk_order_lifecycle_result step(gk_order_lifecycle_state s, uint8_t ev, ui
 }
 
 int main(void) {
-  gk_order_lifecycle_init();
+  CHECK(gk_order_lifecycle_init() == 0);
+  CHECK(gk_order_lifecycle_init() == 0); /* second call is a no-op */
+  CHECK(gk_order_lifecycle_abi_version() == GK_ORDER_LIFECYCLE_ABI_VERSION);
 
   gk_order_lifecycle_state s = {DRAFT, 0, 0};
 

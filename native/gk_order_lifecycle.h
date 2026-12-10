@@ -19,8 +19,13 @@ typedef struct {
 extern "C" {
 #endif
 
-/* Initialises the Lean runtime. Call once per process before any other function. */
-void gk_order_lifecycle_init(void);
+/* ABI version of this library, derived from the spec. Bindings compare it with the value they were generated from. */
+#define GK_ORDER_LIFECYCLE_ABI_VERSION 912844584u
+uint32_t gk_order_lifecycle_abi_version(void);
+
+/* Initialises the Lean runtime. Safe to call from any thread, any number of times; the first call does the work.
+ * Returns 0 on success and non-zero if the runtime failed to initialise. Call before any other function. */
+int gk_order_lifecycle_init(void);
 
 /* Applies one event. event: index into the declared events, in spec order. */
 gk_order_lifecycle_result gk_order_lifecycle_step(gk_order_lifecycle_state s, uint8_t event, uint64_t qty);

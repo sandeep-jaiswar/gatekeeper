@@ -8,7 +8,7 @@ trading-desk backends.
 ## What the binding does
 
 The service calls the Lean-compiled state machine through a Node-API addon. The addon wraps
-the C ABI from `sg_order_lifecycle.h`.
+the C ABI from `gk_order_lifecycle.h`.
 
 ## Native access
 

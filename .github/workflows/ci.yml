@@ -26,6 +26,13 @@ jobs:
           node dist/cli.js validate spec/order-lifecycle.yaml
           node dist/cli.js check spec/order-lifecycle.yaml
           node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
+      - name: committed IR matches the spec (drift check)
+        run: |
+          node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json
+          git diff --exit-code -- spec/order-lifecycle.ir.json || {
+            echo "spec/order-lifecycle.ir.json is stale. Run: node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json"
+            exit 1
+          }
       - name: generated files match the spec (drift check)
         run: |
           node dist/cli.js lean spec/order-lifecycle.yaml --out lean --native native
@@ -70,3 +77,37 @@ jobs:
           cmake --build build/native
       - name: run the C ABI test
         run: ctest --test-dir build/native --output-on-failure
+
+  java:
+    # Java 21 end to end on Linux x64: the plugin, the generated binding, the JNI library and the sample tests.
+    # The JNI library is bundled with the Lean runtime (libleanshared.so, ~240 MB) under META-INF/native/linux-x64/,
+    # and the tests load it from there, with no override and no Lean path in the library's RUNPATH.
+    name: Java 21 (plugin, sample project, JNI library)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: lake build (produces the Lean C output the JNI library links)
+        working-directory: lean
+        run: lake build
+      - name: build and test the plugin
+        run: mvn -B -f adapters/java/pom.xml verify
+      - name: install the plugin so the sample project can resolve it
+        run: mvn -B -f adapters/java/gatekeeper-maven-plugin/pom.xml install -DskipTests
+      - name: generate the JNI glue and the binding for the sample
+        run: mvn -B -f examples/java-orders/pom.xml generate-sources
+      - name: build the JNI library
+        run: bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c build/jni
+      - name: sample project tests, loading the bundled native library from the jar resources
+        run: mvn -B -f examples/java-orders/pom.xml verify
+      - name: conformance suite (reference passes, broken copy fails as expected)
+        run: bash adapters/conformance/run-java.sh "$PWD/build/jni/libgk_order_lifecycle_jni.so"

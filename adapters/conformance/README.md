@@ -2,17 +2,29 @@
 
 Shared checks that every language adapter must pass before release.
 
-## Contents (planned)
+## Contents
 
-- `reference/` — a minimal implementation of the `order-lifecycle` spec in each
-  language, used as the passing case.
-- `broken/` — the same implementation with one planted defect (overfill allowed).
-  Must fail with the expected report.
-- `expected/` — expected report output for the broken implementation, per adapter.
+- `java/` — `ConformanceMain`: replays every trace in `spec/traces/` against the `OrderLifecycle` facade
+  on the classpath, prints one `FAIL <trace> step <n>: <reason>` line per failing trace, and exits 1 on any failure.
+- `broken/java/` — the same facade with one planted defect: `Fill` has no overfill guard. It is written in
+  plain Java, so it does not need the native library.
+- `expected/java-broken.txt` — the exact report the broken copy must produce.
+- `run-java.sh` — runs both: the generated reference binding must pass every trace, and the broken copy must
+  exit 1 with output identical to `expected/java-broken.txt`.
+
+## Running it
+
+```bash
+mvn -f examples/java-orders/pom.xml generate-sources            # generated binding, JDK 21+
+bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c build/jni
+bash adapters/conformance/run-java.sh "$PWD/build/jni/libgk_order_lifecycle_jni.so"
+```
+
+CI runs this in the `java` job of `.github/workflows/ci.yml`.
 
 ## Rules
 
-- The suite uses only trace files from `spec/traces/` plus generated traces with a fixed seed.
-- An adapter passes only when the reference passes all traces and the broken
-  implementation fails with the expected report.
-- Each adapter's CI runs the suite. See [docs/plan/03-adapter-contract.md](../../docs/plan/03-adapter-contract.md).
+- The suite uses only trace files from `spec/traces/`. Generated traces with a fixed seed are not added yet.
+- An adapter passes only when the reference passes all traces and the broken implementation fails with the expected report.
+- Other adapters (TypeScript, C#) add their own `reference/`, `broken/` and `expected/` entries here when they exist.
+  See [docs/plan/03-adapter-contract.md](../../docs/plan/03-adapter-contract.md).
