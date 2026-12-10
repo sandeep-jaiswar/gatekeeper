@@ -85,11 +85,20 @@ test("model checker: the order-lifecycle spec holds its invariants to depth 6", 
 });
 
 test("model checker: a spec missing the fill guard is caught with a counterexample", () => {
-  const file = withSpec((y) => y.replace("    guard: filledQty + qty <= orderQty\n", ""));
+  const file = withSpec((y) => y.replace(/    guard: qty > 0 && filledQty \+ qty <= orderQty\r?\n/, ""));
   const broken = loadSpec(file);
   const r = check(broken, 4);
   assert.equal(r.ok, false);
-  assert.equal(r.violation?.invariant, "filled-within-order");
+  // Either guard-protected invariant may be reported first: a zero-quantity fill breaks the second.
+  assert.ok(["filled-within-order", "partial-means-some-filled"].includes(r.violation?.invariant ?? ""));
+});
+
+test("model checker: a spec missing only the zero-quantity guard is caught", () => {
+  const file = withSpec((y) => y.replace("guard: qty > 0 && filledQty + qty <= orderQty", "guard: filledQty + qty <= orderQty"));
+  const broken = loadSpec(file);
+  const r = check(broken, 4);
+  assert.equal(r.ok, false);
+  assert.equal(r.violation?.invariant, "partial-means-some-filled");
 });
 
 test("regression traces in spec/traces all replay cleanly", () => {

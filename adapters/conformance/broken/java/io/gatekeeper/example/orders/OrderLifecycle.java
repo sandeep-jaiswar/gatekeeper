@@ -27,7 +27,7 @@ public final class OrderLifecycle {
             }
             case FILL -> {
                 // PLANTED DEFECT: the guard "s.filledQty() + qty <= s.orderQty()" is missing, so overfill is applied.
-                if (s.status() == State.ACCEPTED || s.status() == State.PARTIALLY_FILLED) {
+                if (qty > 0 && (s.status() == State.ACCEPTED || s.status() == State.PARTIALLY_FILLED)) {
                     long filled = s.filledQty() + qty;
                     State next = filled == s.orderQty() ? State.FILLED : State.PARTIALLY_FILLED;
                     return applied(next, filled, s.orderQty());

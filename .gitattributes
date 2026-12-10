@@ -1,0 +1,3 @@
+# Generated and source files are stored with LF endings; keep them LF in every working copy so
+# drift checks compare like with like on Windows, macOS and Linux.
+* text=auto eol=lf

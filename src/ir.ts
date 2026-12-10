@@ -95,15 +95,32 @@ function unversioned(spec: Spec): Omit<SpecIR, "abiVersion"> {
   };
 }
 
+// The transition and invariant source is hashed too: a change to a guard or an assignment changes
+// the Lean model and the native library, so it must change the version even when the IR fields
+// (types, state, events) stay the same. This is hashed only; it is not written into the IR document.
+function semanticsOf(spec: Spec): unknown {
+  return {
+    transitions: spec.transitions.map((t) => ({
+      on: t.on,
+      from: t.from,
+      guard: t.guard?.src ?? null,
+      assign: t.assign.map((a) => ({ field: a.field, src: a.src })),
+    })),
+    invariants: spec.invariants.map((i) => ({ name: i.name, src: i.src })),
+  };
+}
+
 // First 32 bits of SHA-256 over the canonical JSON, read big-endian.
-function abiVersionOf(content: Omit<SpecIR, "abiVersion">): number {
-  const digest = createHash("sha256").update(JSON.stringify(content)).digest();
+function abiVersionOf(content: Omit<SpecIR, "abiVersion">, spec: Spec): number {
+  const digest = createHash("sha256")
+    .update(JSON.stringify({ content, semantics: semanticsOf(spec) }))
+    .digest();
   return digest.readUInt32BE(0);
 }
 
 export function buildIR(spec: Spec): SpecIR {
   const content = unversioned(spec);
-  return { ...content, abiVersion: abiVersionOf(content) };
+  return { ...content, abiVersion: abiVersionOf(content, spec) };
 }
 
 export function irJson(spec: Spec): string {

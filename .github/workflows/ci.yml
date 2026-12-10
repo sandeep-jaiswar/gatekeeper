@@ -40,6 +40,14 @@ jobs:
             echo "Generated Lean or C files are stale. Run: node dist/cli.js lean spec/order-lifecycle.yaml"
             exit 1
           }
+      - name: generated C# and TypeScript bindings match the spec (drift check)
+        run: |
+          node dist/cli.js generate spec/order-lifecycle.yaml --adapter csharp
+          node dist/cli.js generate spec/order-lifecycle.yaml --adapter typescript
+          git diff --exit-code -- adapters/csharp adapters/typescript || {
+            echo "Generated C# or TypeScript bindings are stale. Run: node dist/cli.js generate spec/order-lifecycle.yaml --adapter csharp (and --adapter typescript)"
+            exit 1
+          }
 
   lean:
     name: Lean proofs
