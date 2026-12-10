@@ -3,8 +3,8 @@
 # conformance test through the JUnit Platform launcher, then run the negative fixture, which must fail.
 #
 # Environment:
-#   M2_REPO  Maven repository holding Jackson 2.18.11 and JUnit 5.11.4 / platform 1.11.4 jars
-#            (default: $HOME/.m2/repository)
+#   M2_REPO  Maven repository holding the Jackson and JUnit jars named by the poms
+#            (default: $HOME/.m2/repository). CI fills it by running `mvn install` on adapters/java first.
 #   JDK 21 java and javac on PATH.
 set -euo pipefail
 
@@ -15,14 +15,25 @@ codegen_src="$repo/adapters/java/gatekeeper-codegen/src/main/java"
 codegen_res="$repo/adapters/java/gatekeeper-codegen/src/main/resources"
 target="$here/target"
 
-jackson="$m2/com/fasterxml/jackson/core/jackson-databind/2.18.11/jackson-databind-2.18.11.jar"
-jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-core/2.18.11/jackson-core-2.18.11.jar"
-jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-annotations/2.18.11/jackson-annotations-2.18.11.jar"
-junit="$m2/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar"
-junit="$junit:$m2/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-launcher/1.11.4/junit-platform-launcher-1.11.4.jar"
+# The versions come from the poms, so a Dependabot bump of either one is picked up here too.
+pom_version() { # pom_version <pom> <property>
+  local v
+  v="$(sed -n "s:.*<$2>\(.*\)</$2>.*:\1:p" "$1" | head -n 1)"
+  [ -n "$v" ] || { echo "no <$2> in $1" >&2; exit 1; }
+  printf '%s' "$v"
+}
+jackson_version="$(pom_version "$repo/adapters/java/gatekeeper-codegen/pom.xml" jackson.version)"
+junit_version="$(pom_version "$here/pom.xml" junit.version)"
+
+jackson="$m2/com/fasterxml/jackson/core/jackson-databind/$jackson_version/jackson-databind-$jackson_version.jar"
+jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-core/$jackson_version/jackson-core-$jackson_version.jar"
+jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-annotations/$jackson_version/jackson-annotations-$jackson_version.jar"
+# JUnit 6 ships every module at one version; opentest4j and apiguardian are the fixed companions it pulls in.
+junit="$m2/org/junit/jupiter/junit-jupiter-api/$junit_version/junit-jupiter-api-$junit_version.jar"
+junit="$junit:$m2/org/junit/jupiter/junit-jupiter-engine/$junit_version/junit-jupiter-engine-$junit_version.jar"
+junit="$junit:$m2/org/junit/platform/junit-platform-commons/$junit_version/junit-platform-commons-$junit_version.jar"
+junit="$junit:$m2/org/junit/platform/junit-platform-engine/$junit_version/junit-platform-engine-$junit_version.jar"
+junit="$junit:$m2/org/junit/platform/junit-platform-launcher/$junit_version/junit-platform-launcher-$junit_version.jar"
 junit="$junit:$m2/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar"
 junit="$junit:$m2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar"
 
