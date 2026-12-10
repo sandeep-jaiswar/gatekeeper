@@ -1,0 +1,9 @@
+{
+  "spec": "person-lifecycle",
+  "specVersion": 1,
+  "name": "archive-from-active",
+  "steps": [
+    { "event": "Archive", "params": {},
+      "expect": { "result": "Applied", "state": { "status": "ARCHIVED" } } }
+  ]
+}

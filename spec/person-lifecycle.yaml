@@ -1,0 +1,29 @@
+spec: 1
+name: person-lifecycle
+description: "Lifecycle of a person record: active, suspended, or archived (terminal)."
+
+types:
+  State: [ACTIVE, SUSPENDED, ARCHIVED]
+
+state:
+  status: { type: State, initial: ACTIVE }
+
+events:
+  Suspend:    {}
+  Reactivate: {}
+  Archive:    {}
+
+transitions:
+  - on: Suspend
+    from: ACTIVE
+    do: { status: SUSPENDED }
+  - on: Reactivate
+    from: SUSPENDED
+    do: { status: ACTIVE }
+  - on: Archive
+    from: [ACTIVE, SUSPENDED]
+    do: { status: ARCHIVED }
+
+bounds:
+  depth: 4
+  maxTraces: 10000

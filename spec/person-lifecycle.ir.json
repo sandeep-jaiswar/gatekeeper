@@ -1,0 +1,45 @@
+{
+  "ir": 1,
+  "spec": "person-lifecycle",
+  "cPrefix": "gk_person_lifecycle",
+  "statusField": "status",
+  "statusType": "State",
+  "types": {
+    "State": {
+      "kind": "enum",
+      "members": [
+        "ACTIVE",
+        "SUSPENDED",
+        "ARCHIVED"
+      ]
+    }
+  },
+  "state": [
+    {
+      "name": "status",
+      "type": "State",
+      "kind": "enum",
+      "initial": "ACTIVE",
+      "ctype": "uint8_t"
+    }
+  ],
+  "events": [
+    {
+      "name": "Suspend",
+      "index": 0,
+      "params": []
+    },
+    {
+      "name": "Reactivate",
+      "index": 1,
+      "params": []
+    },
+    {
+      "name": "Archive",
+      "index": 2,
+      "params": []
+    }
+  ],
+  "cStateStruct": "gk_person_lifecycle_state",
+  "abiVersion": 617087930
+}

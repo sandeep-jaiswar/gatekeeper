@@ -199,7 +199,7 @@ ${events.map((ev) => `  ${eventCtor(ev)} => ${eventBody(ev)}`).join("\n")}
 
 -- The conjunction of declared bounds and invariants; every reachable machine satisfies it.
 def invariantHolds (s : Machine) : Bool :=
-  ${allInv.join(" &&\n  ")}
+  ${allInv.length ? allInv.join(" &&\n  ") : "true"}
 
 end Gatekeeper.${moduleName}
 `;

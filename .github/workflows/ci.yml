@@ -21,21 +21,26 @@ jobs:
       - run: npm ci
       - name: unit tests
         run: npm test
-      - name: validate, model-check and replay the example spec
+      - name: validate, model-check and replay the example specs
         run: |
           node dist/cli.js validate spec/order-lifecycle.yaml
           node dist/cli.js check spec/order-lifecycle.yaml
           node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
-      - name: committed IR matches the spec (drift check)
+          node dist/cli.js validate spec/person-lifecycle.yaml
+          node dist/cli.js check spec/person-lifecycle.yaml
+          node dist/cli.js replay spec/person-lifecycle.yaml --traces spec/person-traces
+      - name: committed IR matches the specs (drift check)
         run: |
           node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json
-          git diff --exit-code -- spec/order-lifecycle.ir.json || {
-            echo "spec/order-lifecycle.ir.json is stale. Run: node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json"
+          node dist/cli.js ir spec/person-lifecycle.yaml --out spec/person-lifecycle.ir.json
+          git diff --exit-code -- spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json || {
+            echo "spec IR is stale. Run: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json for each spec"
             exit 1
           }
-      - name: generated files match the spec (drift check)
+      - name: generated files match the specs (drift check)
         run: |
           node dist/cli.js lean spec/order-lifecycle.yaml --out lean --native native
+          node dist/cli.js lean spec/person-lifecycle.yaml --out lean --native native
           git diff --exit-code -- lean native || {
             echo "Generated Lean or C files are stale. Run: node dist/cli.js lean spec/order-lifecycle.yaml"
             exit 1

@@ -1,0 +1,9 @@
+{
+  "spec": "person-lifecycle",
+  "specVersion": 1,
+  "name": "reactivate-while-active-is-rejected-and-state-unchanged",
+  "steps": [
+    { "event": "Reactivate", "params": {},
+      "expect": { "result": "Rejected", "state": { "status": "ACTIVE" } } }
+  ]
+}

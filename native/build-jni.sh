@@ -25,9 +25,20 @@ compiler=()
 if [ -n "${CC:-}" ]; then compiler=(-DCMAKE_C_COMPILER="$CC"); fi
 linker=()
 if [ -n "${LINKER:-}" ]; then linker=(-DCMAKE_LINKER="$LINKER"); fi
+# GK_SPEC picks the spec's C prefix (default: order-lifecycle). The C ABI test is written for order-lifecycle, so a
+# GK_SPEC build skips it unless GK_C_TEST names a test source.
+spec=()
+if [ -n "${GK_SPEC:-}" ]; then spec=(-DGK_SPEC="$GK_SPEC"); fi
+c_test=()
+if [ -n "${GK_C_TEST:-}" ]; then
+  c_test=(-DGK_C_TEST="$GK_C_TEST")
+elif [ -n "${GK_SPEC:-}" ]; then
+  c_test=(-DGK_C_TEST=)
+fi
 
 # The ${arr[@]+...} form keeps empty arrays working under set -u on macOS's bash 3.2.
 cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${compiler[@]}"} ${linker[@]+"${linker[@]}"} \
+  ${spec[@]+"${spec[@]}"} ${c_test[@]+"${c_test[@]}"} \
   -DCMAKE_BUILD_TYPE=Release \
   -DLEAN_PREFIX="$LEAN_PREFIX" \
   -DLEAN_IR_DIR="$repo/lean/.lake/build/ir" \

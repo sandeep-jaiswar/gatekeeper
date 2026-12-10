@@ -2,3 +2,6 @@
 import Gatekeeper.OrderLifecycle.Model
 import Gatekeeper.OrderLifecycle.Export
 import Gatekeeper.OrderLifecycle.Proofs
+import Gatekeeper.PersonLifecycle.Model
+import Gatekeeper.PersonLifecycle.Export
+import Gatekeeper.PersonLifecycle.Proofs
