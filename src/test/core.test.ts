@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -119,4 +120,15 @@ test("Lean generation is deterministic and names the proof obligations", () => {
   assert.match(a.proofs, /theorem step_preserves/);
   assert.match(a.exports, /@\[export order_lifecycle_applied\]/);
   assert.match(a.header, /gk_order_lifecycle_step/);
+});
+
+test("build: a missing toolchain is a configuration error (exit 4), not a proof failure", () => {
+  const cli = join(here, "..", "cli.js");
+  // An empty PATH means `lake` cannot be found, whatever is installed on the machine.
+  const r = spawnSync(process.execPath, [cli, "build", "--lean", join(repo, "lean")], {
+    env: { PATH: "" },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /lake not found on PATH/);
 });

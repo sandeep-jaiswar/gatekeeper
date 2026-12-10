@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
+import { build } from "./build.js";
 import { check } from "./check.js";
 import { generateLean } from "./lean.js";
 import { loadSpec, SpecError } from "./spec.js";
@@ -19,7 +20,8 @@ function usage(): never {
   gatekeeper check    <spec.yaml> [--depth N]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
-  gatekeeper lean     <spec.yaml> [--out lean] [--native native]`);
+  gatekeeper lean     <spec.yaml> [--out lean] [--native native]
+  gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(USAGE);
 }
 
@@ -29,7 +31,35 @@ function flag(args: string[], name: string, fallback?: string): string | undefin
   return args[i + 1];
 }
 
+// Collects every value of a repeatable flag, in either `--flag value` or `--flag=value` form.
+function repeated(args: string[], name: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === name) {
+      if (args[i + 1] === undefined) usage();
+      values.push(args[++i]);
+    } else if (args[i].startsWith(`${name}=`)) {
+      values.push(args[i].slice(name.length + 1));
+    }
+  }
+  return values;
+}
+
 function main(argv: string[]): number {
+  if (argv[0] === "build") {
+    // Builds the generated model and native library; takes no spec argument.
+    const r = build({
+      lean: flag(argv, "--lean", "lean")!,
+      native: flag(argv, "--native", "native")!,
+      out: flag(argv, "--out", join("build", "native"))!,
+      cmakeArgs: repeated(argv, "--cmake-arg"),
+      target: flag(argv, "--target"),
+    });
+    if (r.code === 0) console.log(r.message);
+    else console.error(r.message);
+    return r.code;
+  }
+
   const [cmd, specPath, ...rest] = argv;
   if (!cmd || !specPath) usage();
   let spec;
