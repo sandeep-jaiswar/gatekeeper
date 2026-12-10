@@ -130,8 +130,8 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            curl -sSfL https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-pc-windows-msvc.tar.gz -o elan.tar.gz
-            tar xzf elan.tar.gz
+            curl -sSfL https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-pc-windows-msvc.zip -o elan.zip
+            powershell -NoProfile -Command "Expand-Archive -Force -Path elan.zip -DestinationPath ."
             ./elan-init.exe -y --default-toolchain none
           else
             curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh

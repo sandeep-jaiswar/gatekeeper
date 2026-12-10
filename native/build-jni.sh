@@ -23,7 +23,8 @@ if [ -n "${CMAKE_GENERATOR:-}" ]; then generator=(-G "$CMAKE_GENERATOR"); fi
 compiler=()
 if [ -n "${CC:-}" ]; then compiler=(-DCMAKE_C_COMPILER="$CC"); fi
 
-cmake -S "$here" -B "$build" "${generator[@]}" "${compiler[@]}" \
+# The ${arr[@]+...} form keeps empty arrays working under set -u on macOS's bash 3.2.
+cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${compiler[@]}"} \
   -DCMAKE_BUILD_TYPE=Release \
   -DLEAN_PREFIX="$LEAN_PREFIX" \
   -DLEAN_IR_DIR="$repo/lean/.lake/build/ir" \
