@@ -66,7 +66,32 @@ if(GK_JNI_SOURCE)
   set_target_properties(gk_order_lifecycle PROPERTIES OUTPUT_NAME gk_order_lifecycle_jni)
 endif()
 target_link_directories(gk_order_lifecycle PRIVATE "${LEAN_PREFIX}/lib/lean")
-target_link_libraries(gk_order_lifecycle PRIVATE leanshared)
+if(MSVC)
+  # The toolchain's leanshared import libraries are MinGW-format, which MSVC's linker cannot read. Generate an MSVC
+  # import library for each runtime DLL from its exports. dumpbin and lib come with Visual Studio (Developer shell).
+  find_program(GK_DUMPBIN dumpbin REQUIRED)
+  find_program(GK_LIB lib REQUIRED)
+  set(GK_LEAN_IMPORT_LIBS "")
+  foreach(name IN ITEMS libInit_shared libleanshared_1 libleanshared_2 libleanshared)
+    set(GK_LEAN_DLL "${LEAN_PREFIX}/bin/${name}.dll")
+    set(GK_DEF "${CMAKE_CURRENT_BINARY_DIR}/${name}.def")
+    set(GK_IMPORT_LIB "${CMAKE_CURRENT_BINARY_DIR}/${name}.lib")
+    add_custom_command(OUTPUT "${GK_IMPORT_LIB}"
+      COMMAND ${CMAKE_COMMAND} "-DDUMPBIN=${GK_DUMPBIN}" "-DDLL=${GK_LEAN_DLL}" "-DDEF=${GK_DEF}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/windows-import-lib.cmake"
+      COMMAND "${GK_LIB}" /nologo "/def:${GK_DEF}" /machine:x64 "/out:${GK_IMPORT_LIB}"
+      DEPENDS "${GK_LEAN_DLL}" "${CMAKE_CURRENT_SOURCE_DIR}/windows-import-lib.cmake"
+      VERBATIM
+    )
+    list(APPEND GK_LEAN_IMPORT_LIBS "${GK_IMPORT_LIB}")
+  endforeach()
+  add_custom_target(gk_leanshared_import DEPENDS ${GK_LEAN_IMPORT_LIBS})
+  add_dependencies(gk_order_lifecycle gk_leanshared_import)
+  # The Windows SDK libraries the Lean runtime needs, which the toolchain's own link flags do not supply.
+  target_link_libraries(gk_order_lifecycle PRIVATE ${GK_LEAN_IMPORT_LIBS} winspool oleaut32 uuid comdlg32)
+else()
+  target_link_libraries(gk_order_lifecycle PRIVATE leanshared)
+endif()
 if(GK_JNI_SOURCE AND UNIX AND NOT APPLE)
   # Portable JNI bundle: the Lean runtime is shipped beside the library and found through $ORIGIN, so the
   # library does not depend on any Lean toolchain path. The runtime is copied next to the output.
@@ -76,6 +101,16 @@ if(GK_JNI_SOURCE AND UNIX AND NOT APPLE)
   add_custom_command(TARGET gk_order_lifecycle POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${LEAN_PREFIX}/lib/lean/libleanshared.so" "$<TARGET_FILE_DIR:gk_order_lifecycle>/libleanshared.so"
+  )
+elseif(WIN32)
+  # Windows: the Lean runtime DLLs live in the toolchain's bin directory, not lib/lean. Copy the set beside the
+  # library, so the test executable and the bundled JNI library run without a Lean install on PATH.
+  file(GLOB GK_LEAN_RUNTIME_DLLS "${LEAN_PREFIX}/bin/libleanshared*.dll" "${LEAN_PREFIX}/bin/libInit_shared.dll")
+  if(NOT GK_LEAN_RUNTIME_DLLS)
+    message(FATAL_ERROR "no Lean runtime DLLs found under ${LEAN_PREFIX}/bin")
+  endif()
+  add_custom_command(TARGET gk_order_lifecycle POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GK_LEAN_RUNTIME_DLLS} "$<TARGET_FILE_DIR:gk_order_lifecycle>"
   )
 else()
   set_target_properties(gk_order_lifecycle PROPERTIES
