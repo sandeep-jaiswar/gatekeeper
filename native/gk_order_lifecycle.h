@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
 /* ABI version of this library, derived from the spec. Bindings compare it with the value they were generated from. */
-#define GK_ORDER_LIFECYCLE_ABI_VERSION 912844584u
+#define GK_ORDER_LIFECYCLE_ABI_VERSION 624133590u
 uint32_t gk_order_lifecycle_abi_version(void);
 
 /* Initialises the Lean runtime. Safe to call from any thread, any number of times; the first call does the work.

@@ -28,7 +28,7 @@ transitions:
     do: { status: ACCEPTED }
   - on: Fill
     from: [ACCEPTED, PARTIALLY_FILLED]
-    guard: filledQty + qty <= orderQty
+    guard: qty > 0 && filledQty + qty <= orderQty
     do:
       filledQty: filledQty + qty
       status: "filledQty + qty == orderQty ? FILLED : PARTIALLY_FILLED"
@@ -44,6 +44,8 @@ invariants:
     expr: filledQty <= orderQty
   - name: filled-means-complete
     expr: "status != FILLED || filledQty == orderQty"
+  - name: partial-means-some-filled
+    expr: "status != PARTIALLY_FILLED || filledQty > 0"
   - name: draft-untouched
     expr: "status != DRAFT || (filledQty == 0 && orderQty == 0)"
 

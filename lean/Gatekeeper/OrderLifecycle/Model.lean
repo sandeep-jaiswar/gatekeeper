@@ -38,7 +38,7 @@ def initial : Machine := { status := .draft, filledQty := (0 : Int), orderQty :=
 def step (s : Machine) : Event → Result
   | .submit qty => if decide (0 ≤ qty) && decide (qty ≤ 1000000000) && (decide (s.status = .draft)) && (decide (qty > (0 : Int))) then .applied { s with orderQty := qty, status := .new } else .rejected
   | .accept => if (decide (s.status = .new)) then .applied { s with status := .accepted } else .rejected
-  | .fill qty => if decide (0 ≤ qty) && decide (qty ≤ 1000000000) && (decide (s.status = .accepted) || decide (s.status = .partiallyFilled)) && (decide ((s.filledQty + qty) ≤ s.orderQty)) then .applied { s with filledQty := (s.filledQty + qty), status := (if (decide ((s.filledQty + qty) = s.orderQty)) then .filled else .partiallyFilled) } else .rejected
+  | .fill qty => if decide (0 ≤ qty) && decide (qty ≤ 1000000000) && (decide (s.status = .accepted) || decide (s.status = .partiallyFilled)) && ((decide (qty > (0 : Int))) && (decide ((s.filledQty + qty) ≤ s.orderQty))) then .applied { s with filledQty := (s.filledQty + qty), status := (if (decide ((s.filledQty + qty) = s.orderQty)) then .filled else .partiallyFilled) } else .rejected
   | .cancel => if (decide (s.status = .new) || decide (s.status = .accepted) || decide (s.status = .partiallyFilled)) then .applied { s with status := .cancelled } else .rejected
   | .reject => if (decide (s.status = .new)) then .applied { s with status := .rejected } else .rejected
 
@@ -48,6 +48,7 @@ def invariantHolds (s : Machine) : Bool :=
   (decide (0 ≤ s.orderQty) && decide (s.orderQty ≤ 1000000000)) &&
   (decide (s.filledQty ≤ s.orderQty)) &&
   ((!decide (s.status = .filled)) || (decide (s.filledQty = s.orderQty))) &&
+  ((!decide (s.status = .partiallyFilled)) || (decide (s.filledQty > (0 : Int)))) &&
   ((!decide (s.status = .draft)) || ((decide (s.filledQty = (0 : Int))) && (decide (s.orderQty = (0 : Int)))))
 
 end Gatekeeper.OrderLifecycle

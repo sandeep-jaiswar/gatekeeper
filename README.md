@@ -7,7 +7,16 @@ gatekeeper checks the spec itself, then differentially tests the production code
 Java, TypeScript and C# against a reference model derived from that spec. A drift
 between code and spec fails the build.
 
-Status: core and Lean generator implemented; bindings and native build are next.
+Status:
+
+- Done: spec validator, reference interpreter, bounded model checker, trace generator,
+  Lean model and proofs, C ABI (Linux), IR for binding generators, C# and TypeScript
+  binding generators.
+- Done for Java 21 on Linux x64: Maven plugin generating a JNI binding, sample project with
+  the native library bundled in the jar, conformance suite (reference passes, planted defect fails).
+- Not done: Windows and macOS native libraries, the JDK 22+ FFM backend, a Gradle plugin.
+  The Java check runs in CI on Linux only.
+
 See [docs/plan](docs/plan/00-overview.md) for the design.
 
 ## Quick start

@@ -4,13 +4,17 @@
   "description": "Verification gate for stateful business logic: spec to Lean proofs and native bindings.",
   "type": "module",
   "private": true,
-  "bin": { "gatekeeper": "dist/cli.js" },
+  "bin": {
+    "gatekeeper": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/test/core.test.js",
+    "test": "npm run build && node --test dist/test/core.test.js dist/test/csharp.test.js dist/test/typescript.test.js",
     "gate": "node dist/cli.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0"
