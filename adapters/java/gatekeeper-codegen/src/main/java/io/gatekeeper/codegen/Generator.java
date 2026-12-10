@@ -5,35 +5,41 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Generates the Java 21 binding for one spec from its IR (see {@code gatekeeper ir}): the typed API and the JNI
- * bridge under {@code javaPackage}, the JNI C file, and, when {@code traces} is set, a JUnit trace test.
- * Build tools (Maven, Gradle) call this; the output is the same whichever tool runs it.
+ * Generates the Java binding for one spec from its IR v2 JSON and the {@code java:} config. Build tools (Maven,
+ * Gradle) and the {@link Main} command line all call this, so the output is the same whichever tool runs it.
+ * The output is deterministic: the same IR and config always produce byte-identical files.
  */
 public final class Generator {
     private Generator() {}
 
-    /** What was generated: the facade's name prefix (e.g. "OrderLifecycle") and the fully qualified bridge class. */
-    public record Result(String prefix, String bridgeFqn) {}
-
     /**
-     * @param ir            the spec IR JSON file
-     * @param javaPackage   package for the generated API
-     * @param javaOut       root for the Java main sources (added to the compile source roots by the caller)
-     * @param nativeOut     directory for the JNI C file
-     * @param testOut       root for the generated JUnit trace test; null when {@code traces} is null
-     * @param traces        directory of trace JSON files; null to skip the trace test
+     * Where each kind of file goes. {@code testJava} and {@code testResources} are used only when the config has
+     * {@code traces}.
+     *
+     * @param java           root of the main Java sources (the package directories are created under it)
+     * @param nativeC        directory for the JNI C file
+     * @param testJava       root of the generated test sources
+     * @param testResources  root of the test resources; trace files are copied under {@code gatekeeper-traces/}
      */
-    public static Result generate(Path ir, String javaPackage, Path javaOut, Path nativeOut, Path testOut, Path traces)
-            throws IOException {
+    public record Outputs(Path java, Path nativeC, Path testJava, Path testResources) {}
+
+    /** What was generated. */
+    public record Result(String name, String bridgeFqn, Path nativeFile) {}
+
+    public static Result generate(Path ir, GenConfig cfg, Outputs out) throws IOException {
         Ir spec = Ir.read(ir.toFile());
-        JavaSources java = new JavaSources(spec, javaPackage);
-        java.writeMain(javaOut);
-        Files.createDirectories(nativeOut);
-        Files.writeString(nativeOut.resolve(spec.cPrefix() + "_jni.c"), new JniSource(spec).generate());
-        if (traces != null) {
-            if (testOut == null) throw new IllegalArgumentException("testOut is required when traces is set");
-            java.writeTest(testOut, traces.toAbsolutePath());
+        Names names = Names.of(spec, cfg);
+        JavaSources java = new JavaSources(spec, cfg, names);
+        java.write(out.java());
+        Files.createDirectories(out.nativeC());
+        Path nativeFile = out.nativeC().resolve(names.nativeLibrary() + "_jni.c");
+        Files.writeString(nativeFile, new JniSource(spec, java.bridgeFqn()).generate());
+        if (cfg.traces() != null) {
+            if (out.testJava() == null || out.testResources() == null) {
+                throw new IllegalArgumentException("testJava and testResources are required when traces are configured");
+            }
+            new TestSources(spec, cfg, names, java).write(out.testJava(), out.testResources(), cfg.traces());
         }
-        return new Result(java.prefix(), java.bridgeFqn());
+        return new Result(names.name(), java.bridgeFqn(), nativeFile);
     }
 }

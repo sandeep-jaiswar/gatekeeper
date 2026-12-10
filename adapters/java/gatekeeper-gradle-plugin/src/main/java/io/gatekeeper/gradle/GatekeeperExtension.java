@@ -15,13 +15,22 @@ public abstract class GatekeeperExtension {
         getPlatform().convention(Platforms.current());
     }
 
-    /** The spec IR JSON, produced by {@code gatekeeper ir <spec> --out <file>}. Required. */
+    /** The spec IR v2 JSON, produced by {@code gatekeeper ir <spec> --out <file>}. Required. */
     public abstract RegularFileProperty getIr();
 
     /** Package for the generated API. */
     public abstract Property<String> getJavaPackage();
 
-    /** Directory of trace JSON files. When set, a JUnit trace test is generated into the test sources. */
+    /**
+     * Interface name of the model the team implements, for example {@code CounterModel}; the generated prefix is
+     * {@code Counter}. Defaults to the spec name in PascalCase.
+     */
+    public abstract Property<String> getModel();
+
+    /** JNI library base name. Defaults to the IR's cPrefix. */
+    public abstract Property<String> getNativeLibrary();
+
+    /** Directory of trace JSON Lines files (*.jsonl). When set, the conformance test is generated into the test sources. */
     public abstract DirectoryProperty getTraces();
 
     /**

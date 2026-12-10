@@ -21,6 +21,10 @@ export interface BuildOptions {
   cmakeArgs: string[];
   /** CMake target to build. Omitted = all targets, including the C ABI test. */
   target?: string;
+  /** C prefix of the spec (e.g. gk_counter). Omitted = the CMakeLists default. */
+  prefix?: string;
+  /** C ABI test source for that spec. Empty string = no test. Omitted = the CMakeLists default. */
+  cTest?: string;
 }
 
 export interface BuildResult {
@@ -43,18 +47,26 @@ function run(cmd: string, args: string[], cwd?: string): RunResult {
   return { ok: r.status === 0, missing: false, output: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
-export function build(opts: BuildOptions): BuildResult {
-  const leanDir = resolve(opts.lean);
-  const nativeDir = resolve(opts.native);
-  const outDir = resolve(opts.out);
-
-  const lake = run("lake", ["build"], leanDir);
+/** Runs `lake build` in a Lake package directory. Proof failures come back as BUILD_PROOF_FAILED. */
+export function lakeBuild(leanDir: string): BuildResult {
+  const dir = resolve(leanDir);
+  const lake = run("lake", ["build"], dir);
   if (lake.missing) {
     return { code: BUILD_CONFIG, message: "lake not found on PATH. Install elan; the toolchain is pinned in lean/lean-toolchain." };
   }
   if (!lake.ok) {
     return { code: BUILD_PROOF_FAILED, message: `lake build failed:\n${lake.output}` };
   }
+  return { code: BUILD_OK, message: lake.output };
+}
+
+export function build(opts: BuildOptions): BuildResult {
+  const leanDir = resolve(opts.lean);
+  const nativeDir = resolve(opts.native);
+  const outDir = resolve(opts.out);
+
+  const lake = lakeBuild(leanDir);
+  if (lake.code !== BUILD_OK) return lake;
 
   const prefix = run("lean", ["--print-prefix"], leanDir);
   if (!prefix.ok) {
@@ -64,10 +76,13 @@ export function build(opts: BuildOptions): BuildResult {
   const irDir = join(leanDir, ".lake", "build", "ir");
 
   mkdirSync(outDir, { recursive: true });
-  const configure = run(
-    "cmake",
-    ["-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...opts.cmakeArgs],
-  );
+  const specArgs = [
+    ...(opts.prefix ? [`-DGK_SPEC=${opts.prefix}`] : []),
+    ...(opts.cTest !== undefined ? [`-DGK_C_TEST=${opts.cTest}`] : []),
+  ];
+  const configure = run("cmake", [
+    "-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...specArgs, ...opts.cmakeArgs,
+  ]);
   if (configure.missing) {
     return { code: BUILD_CONFIG, message: "cmake not found on PATH." };
   }

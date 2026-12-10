@@ -1,0 +1,17 @@
+spec: 2
+name: fixture
+enums:
+  State: [A, B]
+fields:
+  status: { type: enum, of: State, initial: A }
+  filledQty: { type: int, min: 0, max: 10, initial: 0 }
+events:
+  Step:
+    qty: { type: int, min: 0, max: 10 }
+transitions:
+  - on: Step
+    when: (qty + 1) && true
+    set: { status: B }
+invariants:
+  - name: within
+    expr: filledQty <= 10

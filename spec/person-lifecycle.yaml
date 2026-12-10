@@ -1,29 +1,34 @@
-spec: 1
+# Spec v2, migrated from person-lifecycle.yaml (v1 original kept under spec/v1/).
+spec: 2
 name: person-lifecycle
 description: "Lifecycle of a person record: active, suspended, or archived (terminal)."
-
-types:
-  State: [ACTIVE, SUSPENDED, ARCHIVED]
-
-state:
-  status: { type: State, initial: ACTIVE }
-
+enums:
+  State:
+    - ACTIVE
+    - SUSPENDED
+    - ARCHIVED
+fields:
+  status:
+    type: enum
+    of: State
+    initial: ACTIVE
 events:
-  Suspend:    {}
+  Suspend: {}
   Reactivate: {}
-  Archive:    {}
-
+  Archive: {}
 transitions:
   - on: Suspend
-    from: ACTIVE
-    do: { status: SUSPENDED }
+    when: status == ACTIVE
+    set:
+      status: SUSPENDED
   - on: Reactivate
-    from: SUSPENDED
-    do: { status: ACTIVE }
+    when: status == SUSPENDED
+    set:
+      status: ACTIVE
   - on: Archive
-    from: [ACTIVE, SUSPENDED]
-    do: { status: ARCHIVED }
-
+    when: (status == ACTIVE || status == SUSPENDED)
+    set:
+      status: ARCHIVED
 bounds:
   depth: 4
   maxTraces: 10000

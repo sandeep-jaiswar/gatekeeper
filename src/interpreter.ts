@@ -1,51 +1,83 @@
+// Reference interpreter for spec v2: one step, exactly as docs/plan/09-generic-gate.md defines it.
+//   1. each parameter must lie in its declared range, else applied = false (param-range);
+//   2. enabled transitions are those for the event whose `when` holds in the pre-state;
+//   3. none enabled: applied = false (no-transition);
+//   4. the enabled transition with the lowest priority applies; two enabled at that priority is a
+//      spec error (rule priority-disjoint);
+//   5. `set` right-hand sides read the pre-state and are assigned simultaneously;
+//   6. an int result outside its bounds is a spec error (rule bounds), never a wrap.
 import { evaluate, Value } from "./expr.js";
-import { Spec } from "./spec.js";
+import { SpecError } from "./errors.js";
+import type { ScalarType, Spec } from "./spec.js";
 
 export type State = Record<string, Value>;
-export type Params = Record<string, bigint>;
+export type Params = Record<string, Value>;
 
 export type StepResult =
   | { applied: true; next: State; transition: number }
   | { applied: false; next: State; reason: "param-range" | "no-transition" };
 
-// Environment for evaluation: enum members evaluate to their own names, then state and params on top.
-export function environment(spec: Spec, state: State, params: Params = {}): Record<string, Value> {
-  const env: Record<string, Value> = Object.fromEntries(Object.keys(spec.enumMembers).map((m) => [m, m]));
-  return { ...env, ...state, ...params };
-}
-
 export function initialState(spec: Spec): State {
   const s: State = {};
-  for (const [f, d] of Object.entries(spec.state)) s[f] = d.initial;
+  for (const f of spec.fields) s[f.name] = f.initial;
   return s;
 }
 
-// Applies one event. Mirrors the generated Lean step function exactly:
-// 1. parameters must lie in their declared ranges;
-// 2. exactly one transition for the event must be enabled (from-state and guard);
-// 3. right-hand sides read the pre-state and are assigned simultaneously.
+// True when a value is a legal value of the scalar type.
+export function inRange(t: ScalarType, v: Value | undefined): boolean {
+  if (v === undefined) return false;
+  switch (t.kind) {
+    case "int":
+      return typeof v === "bigint" && v >= t.min && v <= t.max;
+    case "bool":
+      return typeof v === "boolean";
+    case "enum":
+      return typeof v === "string" && t.members.includes(v);
+  }
+}
+
+export function stateEquals(spec: Spec, a: State, b: State): boolean {
+  return spec.fields.every((f) => a[f.name] === b[f.name]);
+}
+
 export function step(spec: Spec, state: State, event: string, params: Params): StepResult {
-  const paramTypes = spec.events[event];
-  for (const [p, t] of Object.entries(paramTypes)) {
-    const td = spec.types[t];
-    if (td.kind !== "int") continue;
-    const v = params[p];
-    if (v === undefined || v < td.min || v > td.max) return { applied: false, next: state, reason: "param-range" };
+  const ev = spec.events.find((e) => e.name === event);
+  if (!ev) throw new Error(`unknown event ${event}`);
+
+  for (const p of ev.params) {
+    if (!inRange(p.type, params[p.name])) return { applied: false, next: state, reason: "param-range" };
   }
 
-  const env = environment(spec, state, params);
-  const status = String(state[spec.statusField]);
+  const env: Record<string, Value> = { ...state, ...params };
   const enabled = spec.transitions.filter(
-    (t) =>
-      t.on === event &&
-      t.from.includes(status) &&
-      (t.guard === undefined || (evaluate(t.guard.expr, env) as boolean)),
+    (t) => t.event === event && (evaluate(t.when.expr, env) as boolean) === true,
   );
   if (enabled.length === 0) return { applied: false, next: state, reason: "no-transition" };
-  if (enabled.length > 1) throw new Error(`non-deterministic spec: ${enabled.length} transitions enabled`);
 
-  const t = enabled[0];
+  const lowest = Math.min(...enabled.map((t) => t.priority));
+  const chosen = enabled.filter((t) => t.priority === lowest);
+  if (chosen.length > 1) {
+    throw new SpecError(
+      spec.file,
+      "priority-disjoint",
+      `${event}: transitions ${chosen.map((t) => t.index).join(" and ")} are both enabled at priority ${lowest}`,
+    );
+  }
+
+  const t = chosen[0];
+  const values = t.set.map((s) => [s.field, evaluate(s.expr, env)] as const);
   const next: State = { ...state };
-  for (const a of t.assign) next[a.field] = evaluate(a.expr, env);
+  for (const [field, v] of values) {
+    const f = spec.fields.find((x) => x.name === field)!;
+    if (!inRange(f.type, v)) {
+      const bounds = f.type.kind === "int" ? ` outside [${f.type.min}, ${f.type.max}]` : "";
+      throw new SpecError(
+        spec.file,
+        "bounds",
+        `${event}: transition ${t.index} sets ${field} to ${String(v)}${bounds}`,
+      );
+    }
+    next[field] = v;
+  }
   return { applied: true, next, transition: t.index };
 }

@@ -1,5 +1,8 @@
 name: ci
 
+# The v2 conformance gate (docs/plan/09-generic-gate.md). The v1 bindings (TypeScript and C# adapters, the
+# multi-platform java-orders sample) are legacy: their files stay in the tree but nothing here builds them.
+
 on:
   push:
   pull_request:
@@ -10,7 +13,7 @@ permissions:
 
 jobs:
   core:
-    name: core (spec, checker, generators, tests)
+    name: core (spec validation, checker, traces, IR, report)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,89 +24,39 @@ jobs:
       - run: npm ci
       - name: unit tests
         run: npm test
-      - name: validate, model-check and replay the example specs
+      - name: validate, check, replay and report the example specs
         run: |
-          node dist/cli.js validate spec/order-lifecycle.yaml
-          node dist/cli.js check spec/order-lifecycle.yaml
+          for s in order-lifecycle person-lifecycle; do
+            node dist/cli.js validate spec/$s.yaml
+            node dist/cli.js check spec/$s.yaml
+          done
           node dist/cli.js replay spec/order-lifecycle.yaml --traces spec/traces
-          node dist/cli.js validate spec/person-lifecycle.yaml
-          node dist/cli.js check spec/person-lifecycle.yaml
           node dist/cli.js replay spec/person-lifecycle.yaml --traces spec/person-traces
-      - name: committed IR matches the specs (drift check)
+          node dist/cli.js report spec/order-lifecycle.yaml --traces spec/traces --min-coverage 1 \
+            --junit build/order-lifecycle.junit.xml --json build/order-lifecycle.json
+          node dist/cli.js report spec/person-lifecycle.yaml --traces spec/person-traces --min-coverage 1 \
+            --junit build/person-lifecycle.junit.xml --json build/person-lifecycle.json
+      - name: negative fixtures are rejected with the right rule
         run: |
-          node dist/cli.js ir spec/order-lifecycle.yaml --out spec/order-lifecycle.ir.json
-          node dist/cli.js ir spec/person-lifecycle.yaml --out spec/person-lifecycle.ir.json
-          changed="$(git status --porcelain --untracked-files=all -- spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
+          for f in spec/invalid/*.yaml; do
+            [ "$(basename "$f")" = valid-base.yaml ] && continue   # the baseline the others mutate: it must pass
+            if node dist/cli.js validate "$f" 2>/dev/null; then
+              echo "accepted an invalid spec: $f"; exit 1
+            fi
+          done
+      - name: committed IR, Lean and C files match the specs (drift check)
+        # Porcelain status lists modified and untracked files alike; git diff --exit-code would miss new files.
+        run: |
+          for s in order-lifecycle person-lifecycle; do
+            node dist/cli.js ir spec/$s.yaml --out spec/$s.ir.json
+            node dist/cli.js lean spec/$s.ir.json --out lean --native native --no-prove
+          done
+          changed="$(git status --porcelain --untracked-files=all -- lean native spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
           if [ -n "$changed" ]; then
             echo "$changed"
-            echo "spec IR is stale or not committed. Run: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json for each spec"
+            echo "Generated files are stale or not committed. Regenerate with: node dist/cli.js ir <spec.yaml> --out <spec>.ir.json, then node dist/cli.js lean <spec>.ir.json --out lean --native native"
             exit 1
           fi
-      - name: generated Lean, C, C# and TypeScript files match the specs (drift check)
-        # `git diff --exit-code` ignores untracked files, so a new generated file that was never committed would
-        # pass. Porcelain status lists modified and untracked files alike, so either one fails the check.
-        run: |
-          node dist/cli.js lean spec/order-lifecycle.yaml --out lean --native native
-          node dist/cli.js lean spec/person-lifecycle.yaml --out lean --native native
-          node dist/cli.js generate spec/order-lifecycle.yaml --adapter csharp
-          node dist/cli.js generate spec/order-lifecycle.yaml --adapter typescript
-          node dist/cli.js generate spec/person-lifecycle.yaml --adapter csharp --out adapters/person-lifecycle/csharp --traces spec/person-traces
-          node dist/cli.js generate spec/person-lifecycle.yaml --adapter typescript --out adapters/person-lifecycle/typescript --traces spec/person-traces
-          changed="$(git status --porcelain --untracked-files=all -- lean native adapters spec/order-lifecycle.ir.json spec/person-lifecycle.ir.json)"
-          if [ -n "$changed" ]; then
-            echo "$changed"
-            echo "Generated files are stale or not committed. Regenerate: node dist/cli.js lean <spec> --out lean --native native;"
-            echo "node dist/cli.js generate <spec> --adapter csharp|typescript (person: add --out adapters/person-lifecycle/<adapter> --traces spec/person-traces); node dist/cli.js ir <spec> --out <spec>.ir.json"
-            exit 1
-          fi
-
-  bindings:
-    # Runs the generated TypeScript (Vitest, Node-API addon) and C# (xUnit, P/Invoke) harnesses against the Lean-compiled
-    # native libraries, for both specs. Nothing else executes these bindings.
-    name: TypeScript and C# bindings
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - run: npm ci
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: lake build (produces the Lean C output for both specs)
-        working-directory: lean
-        run: lake build
-      - name: build the native libraries (order-lifecycle and person-lifecycle)
-        run: |
-          LEAN_PREFIX="$(cd lean && lean --print-prefix)"
-          IR="$PWD/lean/.lake/build/ir"
-          cmake -S native -B build/native -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" -DGK_C_TEST=
-          cmake --build build/native
-          cmake -S native -B build/native-person -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" \
-            -DGK_SPEC=gk_person_lifecycle -DGK_C_TEST=
-          cmake --build build/native-person
-      - name: build the TypeScript addons against those libraries
-        run: |
-          cmake -S adapters/typescript -B build/addon-order -DGK_HEADER_DIR="$PWD/native" -DGK_LIB_DIR="$PWD/build/native"
-          cmake --build build/addon-order
-          cmake -S adapters/person-lifecycle/typescript -B build/addon-person -DGK_HEADER_DIR="$PWD/native" \
-            -DGK_LIB_DIR="$PWD/build/native-person"
-          cmake --build build/addon-person
-      - name: TypeScript trace harnesses (Vitest)
-        run: npx vitest run adapters/typescript/trace.test.ts adapters/person-lifecycle/typescript/trace.test.ts
-      - name: C# trace harnesses (xUnit)
-        env:
-          LD_LIBRARY_PATH: ${{ github.workspace }}/build/native:${{ github.workspace }}/build/native-person
-        run: |
-          dotnet test adapters/csharp/OrderLifecycle.Tests.csproj
-          dotnet test adapters/person-lifecycle/csharp/PersonLifecycle.Tests.csproj
 
   lean:
     name: Lean proofs
@@ -115,15 +68,26 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
           sh elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: lake build (type-checks the model and checks every proof)
+      - name: lake build (type-checks the models and checks every proof)
         working-directory: lean
         run: lake build
+      - name: no sorry, admit or axiom in the generated proofs
+        run: |
+          if grep -rnE "\b(sorry|admit)\b|^axiom " lean/Gatekeeper; then
+            echo "unproven declaration found"; exit 1
+          fi
 
   native:
-    name: native library and C ABI test
+    name: native library and trace replay through the C ABI
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: install elan (Lean toolchain manager)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
@@ -132,41 +96,26 @@ jobs:
       - name: lake build (produces Lean C output)
         working-directory: lean
         run: lake build
-      - name: configure and build the shared library and C test
+      - name: build the shared library for each spec
         run: |
           LEAN_PREFIX="$(cd lean && lean --print-prefix)"
-          cmake -S native -B build/native \
-            -DLEAN_PREFIX="$LEAN_PREFIX" \
-            -DLEAN_IR_DIR="$PWD/lean/.lake/build/ir"
-          cmake --build build/native
-      - name: run the C ABI test
-        run: ctest --test-dir build/native --output-on-failure
+          IR="$PWD/lean/.lake/build/ir"
+          for p in gk_order_lifecycle gk_person_lifecycle; do
+            cmake -S native -B build/$p -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$IR" -DGK_SPEC=$p -DGK_C_TEST=
+            cmake --build build/$p
+          done
+      - name: replay the traces through the shared library (order and person)
+        run: |
+          python3 tools/native_replay.py build/gk_order_lifecycle/libgk_order_lifecycle.so \
+            spec/order-lifecycle.ir.json spec/traces
+          python3 tools/native_replay.py build/gk_person_lifecycle/libgk_person_lifecycle.so \
+            spec/person-lifecycle.ir.json spec/person-traces
 
-  java:
-    # Java 21 end to end on each native platform: the plugin, the generated binding, the JNI library bundled with
-    # the Lean runtime, and the sample tests loading that library from the jar with no override.
-    name: Java 21 (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux-x64
-            native: build/jni
-            library: libgk_order_lifecycle_jni.so
-          - os: windows-latest
-            platform: win-x64
-            native: build/jni-win
-            library: gk_order_lifecycle_jni.dll
-          - os: macos-latest
-            platform: osx-arm64
-            native: build/jni-osx-arm64
-            library: libgk_order_lifecycle_jni.dylib
-          - os: macos-15-intel
-            platform: osx-x64
-            native: build/jni-osx-x64
-            library: libgk_order_lifecycle_jni.dylib
-    runs-on: ${{ matrix.os }}
+  java-counter:
+    # The domain-neutral sample: the generated conformance test runs the team's implementation through the trace
+    # set. The negative fixture (a corrupted trace set) must fail; build.sh checks that and reports the step.
+    name: Java 21 sample (generate, conformance, negative fixture)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -174,65 +123,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: MSVC developer environment (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-      - name: install ninja (Windows native build)
-        if: runner.os == 'Windows'
-        run: python -m pip install ninja
-      - name: install elan (Lean toolchain manager)
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            curl -sSfL https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-pc-windows-msvc.zip -o elan.zip
-            powershell -NoProfile -Command "Expand-Archive -Force -Path elan.zip -DestinationPath ."
-            ./elan-init.exe -y --default-toolchain none
-          else
-            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-            sh elan-init.sh -y --default-toolchain none
-          fi
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: lake build (produces the Lean C output the JNI library links)
-        shell: bash
-        working-directory: lean
-        run: lake build
-      - name: build and test the plugin
-        shell: bash
-        run: mvn -B -f adapters/java/pom.xml verify
       - name: install the code generator and the Maven plugin locally (not published)
-        shell: bash
         run: mvn -B -f adapters/java/pom.xml install -DskipTests
-      - name: generate the JNI glue and the binding for the sample
-        shell: bash
-        run: mvn -B -f examples/java-orders/pom.xml generate-sources
-      - name: build the JNI library
-        shell: bash
-        env:
-          CMAKE_GENERATOR: ${{ runner.os == 'Windows' && 'Ninja' || '' }}
-          # Windows: clang-cl (MSVC-compatible; the newer MSVC rejects some of Lean's generated C) and the MSVC linker
-          # (Git's usr/bin\link.exe would otherwise shadow it on PATH).
-          CC: ${{ runner.os == 'Windows' && 'clang-cl' || '' }}
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            export LINKER="$(cygpath -m "$VCToolsInstallDir")bin/Hostx64/x64/link.exe"
-          fi
-          bash native/build-jni.sh examples/java-orders/target/generated-sources/gatekeeper-native/gk_order_lifecycle_jni.c ${{ matrix.native }}
-      - name: sample project tests, loading the bundled native library from the jar resources
-        shell: bash
-        run: mvn -B -f examples/java-orders/pom.xml verify
-      - name: Gradle plugin tests (TestKit runs in throwaway projects)
-        shell: bash
-        working-directory: adapters/java/gatekeeper-gradle-plugin
-        run: ./gradlew test --console=plain
-      - name: Gradle sample tests, loading the natives bundled by the Gradle plugin
-        shell: bash
-        working-directory: examples/java-orders-gradle
-        run: ./gradlew test --console=plain
-      - name: conformance suite (reference passes, broken copy fails as expected)
-        shell: bash
-        run: |
-          lib="$PWD/${{ matrix.native }}/${{ matrix.library }}"
-          if [ "$RUNNER_OS" = "Windows" ]; then lib="$(cygpath -m "$lib")"; fi
-          bash adapters/conformance/run-java.sh "$lib"
+      - name: generate, compile and run the conformance test with Maven
+        run: mvn -B -f examples/java-counter/pom.xml verify
+      - name: negative fixture must fail, and the reference must pass (build.sh runs both)
+        run: bash examples/java-counter/build.sh

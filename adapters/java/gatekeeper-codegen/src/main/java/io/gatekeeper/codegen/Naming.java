@@ -1,13 +1,21 @@
 package io.gatekeeper.codegen;
 
-import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Name mapping from spec identifiers to Java and C identifiers, plus a tiny {{placeholder}} renderer. */
 final class Naming {
+    private static final Set<String> JAVA_KEYWORDS = Set.of(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+            "continue", "default", "do", "double", "else", "enum", "extends", "final", "finally", "float",
+            "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native",
+            "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
+            "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
+            "volatile", "while", "true", "false", "null", "var", "record", "yield", "sealed", "permits");
+
     private Naming() {}
 
-    /** "order-lifecycle" and "order_lifecycle" become "OrderLifecycle". */
+    /** "counter-spec" and "counter_spec" become "CounterSpec". */
     static String pascal(String s) {
         StringBuilder out = new StringBuilder();
         for (String part : s.split("[-_\\s]+")) {
@@ -17,14 +25,20 @@ final class Naming {
         return out.toString();
     }
 
-    /** "Submit" becomes "SUBMIT"; "CancelAll" becomes "CANCEL_ALL". */
-    static String upperSnake(String s) {
-        return s.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(Locale.ROOT);
+    /** "max_value" becomes "maxValue"; "filled" stays "filled". A Java keyword gets a trailing underscore. */
+    static String javaIdent(String s) {
+        String[] parts = s.split("[-_\\s]+");
+        StringBuilder out = new StringBuilder(parts[0]);
+        for (int i = 1; i < parts.length; i++) {
+            if (parts[i].isEmpty()) continue;
+            out.append(Character.toUpperCase(parts[i].charAt(0))).append(parts[i].substring(1));
+        }
+        String id = out.toString();
+        return JAVA_KEYWORDS.contains(id) ? id + "_" : id;
     }
 
-    /** "Submit" becomes "submit". */
-    static String camel(String s) {
-        return Character.toLowerCase(s.charAt(0)) + s.substring(1);
+    static boolean isJavaKeyword(String s) {
+        return JAVA_KEYWORDS.contains(s);
     }
 
     /** Escapes a value for a Java or C string literal. */
@@ -54,7 +68,6 @@ final class Naming {
 
     /** JNI symbol mangling for a fully qualified class and a method, per the JNI specification. */
     static String jniSymbol(String fqClass, String method) {
-        // Package separators become '_' (the JNI '/' rule); a literal '_' in a name becomes "_1".
         return "Java_" + mangle(fqClass.replace('.', '/')) + "_" + mangle(method);
     }
 

@@ -1,171 +1,160 @@
+// Core: the example specs, interpreter semantics, and the migrated regression traces.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseExpr, evaluate, euclidDiv } from "../expr.js";
-import { loadSpec, SpecError } from "../spec.js";
-import { initialState, step } from "../interpreter.js";
-import { check } from "../check.js";
-import { generateLean } from "../lean.js";
-import { buildIR, irJson } from "../ir.js";
-import { generateTraces, replay, Trace } from "../traces.js";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { initialState, Params, State, step } from "../interpreter.js";
+import { loadSpec, SpecError, specFromDocument } from "../spec.js";
+import { readTraceFile, replayTrace } from "../traces.js";
+import { orderPath, orderSpec, personPath, specDir } from "./core-fixtures.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, "../..");
-const specPath = join(repo, "spec", "order-lifecycle.yaml");
-const spec = loadSpec(specPath);
+const spec = orderSpec();
 
-function withSpec(mutate: (yaml: string) => string): string {
-  const dir = mkdtempSync(join(tmpdir(), "gk-"));
-  const file = join(dir, "spec.yaml");
-  // Normalise line endings so the string edits below match on Windows checkouts (core.autocrlf).
-  writeFileSync(file, mutate(readFileSync(specPath, "utf8").replace(/\r\n/g, "\n")));
-  return file;
+function run(s: State, event: string, params: Params = {}): { applied: boolean; next: State; reason?: string } {
+  const r = step(spec, s, event, params);
+  return r.applied ? { applied: true, next: r.next } : { applied: false, next: r.next, reason: r.reason };
 }
 
-test("expressions: precedence, ternary, in-lists and enum constants", () => {
-  const env = { a: 2n, b: 3n, s: "FILLED", FILLED: "FILLED", NEW: "NEW" };
-  assert.equal(evaluate(parseExpr("a + b * 2"), env), 8n);
-  assert.equal(evaluate(parseExpr("a < b && !(a == b)"), env), true);
-  assert.equal(evaluate(parseExpr("a == 2 ? 10 : 20"), env), 10n);
-  assert.equal(evaluate(parseExpr("s in [FILLED, NEW]"), env), true);
-});
-
-test("euclidean division matches Lean Int division for negative dividends", () => {
-  assert.equal(euclidDiv(-7n, 2n), -4n);
-  assert.equal(euclidDiv(7n, 2n), 3n);
-});
-
-test("validator rejects an int type without bounds", () => {
-  const file = withSpec((y) => y.replace("Qty:   { type: int, min: 0, max: 1000000000 }", "Qty: { type: int, min: 0 }"));
-  assert.throws(() => loadSpec(file), (e: unknown) => e instanceof SpecError && /int-bounds/.test(e.message));
-});
-
-test("validator rejects overlapping transitions without disjoint guards", () => {
-  const file = withSpec((y) => y.replace("  - on: Accept\n    from: NEW\n", "  - on: Accept\n    from: NEW\n  - on: Accept\n    from: NEW\n"));
-  assert.throws(() => loadSpec(file), /determinism/);
-});
-
-test("validator rejects a type error in a guard", () => {
-  const file = withSpec((y) => y.replace("guard: qty > 0", "guard: status + 1"));
-  assert.throws(() => loadSpec(file), /type/);
+test("both migrated example specs load and validate", () => {
+  assert.equal(orderSpec().transitions.length, 5);
+  assert.equal(loadSpec(personPath).transitions.length, 3);
 });
 
 test("interpreter: partial fill then complete reaches FILLED", () => {
   let s = initialState(spec);
-  s = step(spec, s, "Submit", { qty: 100n }).next;
-  s = step(spec, s, "Accept", {}).next;
-  const partial = step(spec, s, "Fill", { qty: 40n });
+  s = run(s, "Submit", { qty: 100n }).next;
+  s = run(s, "Accept").next;
+  const partial = run(s, "Fill", { qty: 40n });
   assert.equal(partial.applied, true);
-  const done = step(spec, partial.next, "Fill", { qty: 60n });
+  assert.equal(partial.next.status, "PARTIALLY_FILLED");
+  const done = run(partial.next, "Fill", { qty: 60n });
   assert.equal(done.next.status, "FILLED");
+  assert.equal(done.next.filledQty, 100n);
 });
 
-test("interpreter: overfill is rejected and state is unchanged", () => {
+test("interpreter: overfill is rejected with applied = false and the state unchanged", () => {
   let s = initialState(spec);
-  s = step(spec, s, "Submit", { qty: 100n }).next;
-  s = step(spec, s, "Accept", {}).next;
-  const r = step(spec, s, "Fill", { qty: 150n });
+  s = run(s, "Submit", { qty: 100n }).next;
+  s = run(s, "Accept").next;
+  const r = run(s, "Fill", { qty: 150n });
   assert.equal(r.applied, false);
+  assert.equal(r.reason, "no-transition");
   assert.deepEqual(r.next, s);
 });
 
-test("interpreter: parameter outside its declared range is rejected", () => {
-  const r = step(spec, initialState(spec), "Submit", { qty: 2000000000n });
+test("interpreter: a parameter outside its declared range is param-range", () => {
+  const r = run(initialState(spec), "Submit", { qty: 2000000000n });
   assert.equal(r.applied, false);
+  assert.equal(r.reason, "param-range");
 });
 
-test("model checker: the order-lifecycle spec holds its invariants to depth 6", () => {
-  const r = check(spec);
-  assert.equal(r.ok, true, JSON.stringify(r.violation));
-  assert.ok(r.statesExplored > 1);
+test("interpreter: a missing parameter is param-range", () => {
+  const r = run(initialState(spec), "Submit", {});
+  assert.equal(r.reason, "param-range");
 });
 
-test("model checker: a spec missing the fill guard is caught with a counterexample", () => {
-  const file = withSpec((y) => y.replace(/    guard: qty > 0 && filledQty \+ qty <= orderQty\r?\n/, ""));
-  const broken = loadSpec(file);
-  const r = check(broken, 4);
-  assert.equal(r.ok, false);
-  // Either guard-protected invariant may be reported first: a zero-quantity fill breaks the second.
-  assert.ok(["filled-within-order", "partial-means-some-filled"].includes(r.violation?.invariant ?? ""));
+test("interpreter: an event with no enabled transition is no-transition", () => {
+  const r = run(initialState(spec), "Accept");
+  assert.equal(r.reason, "no-transition");
 });
 
-test("model checker: a spec missing only the zero-quantity guard is caught", () => {
-  const file = withSpec((y) => y.replace("guard: qty > 0 && filledQty + qty <= orderQty", "guard: filledQty + qty <= orderQty"));
-  const broken = loadSpec(file);
-  const r = check(broken, 4);
-  assert.equal(r.ok, false);
-  assert.equal(r.violation?.invariant, "partial-means-some-filled");
+const swapSpec = specFromDocument("swap.yaml", parseYaml(`
+spec: 2
+name: swap
+fields:
+  a: { type: int, min: 0, max: 9, initial: 1 }
+  b: { type: int, min: 0, max: 9, initial: 2 }
+events:
+  Swap: {}
+transitions:
+  - on: Swap
+    when: a >= 0
+    set: { a: b, b: a }
+`));
+
+test("interpreter: set right-hand sides read the pre-state and are simultaneous", () => {
+  const r = step(swapSpec, { a: 1n, b: 2n }, "Swap", {});
+  assert.equal(r.applied, true);
+  assert.deepEqual(r.next, { a: 2n, b: 1n });
 });
 
-test("regression traces in spec/traces all replay cleanly", () => {
-  const dir = join(repo, "spec", "traces");
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
-    const trace = JSON.parse(readFileSync(join(dir, f), "utf8")) as Trace;
-    assert.equal(replay(spec, trace), undefined, f);
+const priSpec = specFromDocument("priority.yaml", parseYaml(`
+spec: 2
+name: priority
+fields:
+  x: { type: int, min: 0, max: 9, initial: 0 }
+events:
+  Go:
+    qty: { type: int, min: 0, max: 9 }
+transitions:
+  - on: Go
+    when: qty > 5
+    set: { x: 1 }
+    priority: 0
+  - on: Go
+    when: true
+    set: { x: 2 }
+    priority: 1
+`));
+
+test("interpreter: the lowest priority among enabled transitions wins", () => {
+  assert.equal(step(priSpec, { x: 0n }, "Go", { qty: 9n }).next.x, 1n);
+  assert.equal(step(priSpec, { x: 0n }, "Go", { qty: 3n }).next.x, 2n);
+});
+
+const boundsSpec = specFromDocument("bounds.yaml", parseYaml(`
+spec: 2
+name: bounds
+fields:
+  x: { type: int, min: 0, max: 5, initial: 0 }
+events:
+  Inc: {}
+transitions:
+  - on: Inc
+    when: true
+    set: { x: x + 1 }
+`));
+
+test("interpreter: a result outside the bounds throws a bounds spec error, it does not wrap", () => {
+  assert.equal(step(boundsSpec, { x: 4n }, "Inc", {}).next.x, 5n);
+  assert.throws(
+    () => step(boundsSpec, { x: 5n }, "Inc", {}),
+    (e: unknown) => e instanceof SpecError && e.rule === "bounds",
+  );
+});
+
+test("regression: every migrated trace in spec/traces and spec/person-traces replays", () => {
+  const cases: [string, string][] = [
+    [orderPath, join(specDir, "traces")],
+    [personPath, join(specDir, "person-traces")],
+  ];
+  for (const [specFile, dir] of cases) {
+    const s = loadSpec(specFile);
+    let total = 0;
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".jsonl"))) {
+      for (const entry of readTraceFile(s, readFileSync(join(dir, f), "utf8"))) {
+        total++;
+        assert.ok(entry.trace, `${f}:${entry.line}: ${entry.error}`);
+        assert.equal(replayTrace(s, entry.trace!), undefined, `${f}:${entry.line}`);
+      }
+    }
+    assert.ok(total > 0, `no traces in ${dir}`);
   }
 });
 
-test("generated traces replay against the interpreter (self-consistency)", () => {
-  for (const t of generateTraces(spec, 7, 25, 10)) {
-    assert.equal(replay(spec, t), undefined, t.name);
-  }
+test("a corrupted expectation in a trace is a divergence", () => {
+  const line = readFileSync(join(specDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
+  const corrupted = line.replace('"filledQty":"40"', '"filledQty":"41"');
+  assert.notEqual(corrupted, line);
+  const [entry] = readTraceFile(spec, corrupted);
+  assert.ok(entry.trace);
+  assert.match(replayTrace(spec, entry.trace!) ?? "", /filledQty is 40, expected 41/);
 });
 
-test("trace generation is deterministic for a given seed", () => {
-  const a = JSON.stringify(generateTraces(spec, 42, 5, 8));
-  const b = JSON.stringify(generateTraces(spec, 42, 5, 8));
-  assert.equal(a, b);
-});
-
-test("Lean generation is deterministic and names the proof obligations", () => {
-  const a = generateLean(spec);
-  const b = generateLean(spec);
-  assert.equal(a.model, b.model);
-  assert.match(a.model, /def step \(s : Machine\) : Event → Result/);
-  assert.match(a.model, /def invariantHolds \(s : Machine\) : Bool/);
-  assert.match(a.proofs, /theorem step_preserves/);
-  assert.match(a.exports, /@\[export order_lifecycle_applied\]/);
-  assert.match(a.header, /gk_order_lifecycle_step/);
-});
-
-test("IR: deterministic, carries bounds and an ABI version that tracks the spec", () => {
-  const a = irJson(spec);
-  assert.equal(a, irJson(spec));
-  const ir = JSON.parse(a);
-  assert.equal(ir.ir, 1);
-  assert.equal(ir.cPrefix, "gk_order_lifecycle");
-  assert.equal(ir.events.map((e: { name: string }) => e.name).join(","), "Submit,Accept,Fill,Cancel,Reject");
-  assert.deepEqual(ir.state.find((f: { name: string }) => f.name === "filledQty").max, "1000000000");
-  assert.equal(typeof ir.abiVersion, "number");
-  assert.ok(ir.abiVersion >= 0 && ir.abiVersion <= 0xffffffff);
-
-  // Changing a bound changes the ABI version, so a stale native library is detected.
-  const changed = loadSpec(withSpec((y) => y.replace("max: 1000000000", "max: 999999999")));
-  assert.notEqual(buildIR(changed).abiVersion, ir.abiVersion);
-});
-
-test("C ABI: header declares abi_version and init returns a status; shim initialises once, thread-safely", () => {
-  const g = generateLean(spec);
-  const version = buildIR(spec).abiVersion;
-  assert.match(g.header, /uint32_t gk_order_lifecycle_abi_version\(void\);/);
-  assert.match(g.header, new RegExp(`GK_ORDER_LIFECYCLE_ABI_VERSION ${version}u`));
-  assert.match(g.header, /int gk_order_lifecycle_init\(void\);/);
-  assert.match(g.shim, /pthread_once\(&init_once, init_body\)/);
-  assert.match(g.shim, /InitOnceExecuteOnce\(&init_once, init_once_cb/);
-  assert.doesNotMatch(g.shim, /static int initialised/);
-});
-
-test("build: a missing toolchain is a configuration error (exit 4), not a proof failure", () => {
-  const cli = join(here, "..", "cli.js");
-  // An empty PATH means `lake` cannot be found, whatever is installed on the machine.
-  const r = spawnSync(process.execPath, [cli, "build", "--lean", join(repo, "lean")], {
-    env: { PATH: "" },
-    encoding: "utf8",
-  });
-  assert.equal(r.status, 4, r.stderr);
-  assert.match(r.stderr, /lake not found on PATH/);
+test("the v1 original is rejected by the v2 loader", () => {
+  assert.throws(
+    () => loadSpec(join(specDir, "v1", "order-lifecycle.yaml")),
+    (e: unknown) => e instanceof SpecError && e.rule === "spec-version",
+  );
 });

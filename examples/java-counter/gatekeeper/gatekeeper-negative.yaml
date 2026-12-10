@@ -1,0 +1,7 @@
+# Same sample, pointed at the negative fixture. The conformance test must fail on it (see build.sh).
+java:
+  package: com.example.counter.gate
+  model: CounterModel
+  nativeLibrary: gk_counter
+  traces: ../negative/traces
+  output: ../target/negative/generated-sources/gatekeeper

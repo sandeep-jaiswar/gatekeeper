@@ -1,54 +1,77 @@
-spec: 1
+# Spec v2, migrated from order-lifecycle.yaml (v1 original kept under spec/v1/).
+spec: 2
 name: order-lifecycle
 description: Lifecycle of a client order from submission to terminal state.
-
-types:
-  State: [DRAFT, NEW, ACCEPTED, PARTIALLY_FILLED, FILLED, CANCELLED, REJECTED]
-  Qty:   { type: int, min: 0, max: 1000000000 }
-
-state:
-  status:    { type: State, initial: DRAFT }
-  filledQty: { type: Qty, initial: 0 }
-  orderQty:  { type: Qty, initial: 0 }
-
+enums:
+  State:
+    - DRAFT
+    - NEW
+    - ACCEPTED
+    - PARTIALLY_FILLED
+    - FILLED
+    - CANCELLED
+    - REJECTED
+fields:
+  status:
+    type: enum
+    of: State
+    initial: DRAFT
+  filledQty:
+    type: int
+    min: 0
+    max: 1000000000
+    initial: 0
+  orderQty:
+    type: int
+    min: 0
+    max: 1000000000
+    initial: 0
 events:
-  Submit: { qty: Qty }
+  Submit:
+    qty:
+      type: int
+      min: 0
+      max: 1000000000
   Accept: {}
-  Fill:   { qty: Qty }
+  Fill:
+    qty:
+      type: int
+      min: 0
+      max: 1000000000
   Cancel: {}
   Reject: {}
-
 transitions:
   - on: Submit
-    from: DRAFT
-    guard: qty > 0
-    do: { orderQty: qty, status: NEW }
+    when: status == DRAFT && (qty > 0)
+    set:
+      orderQty: qty
+      status: NEW
   - on: Accept
-    from: NEW
-    do: { status: ACCEPTED }
+    when: status == NEW
+    set:
+      status: ACCEPTED
   - on: Fill
-    from: [ACCEPTED, PARTIALLY_FILLED]
-    guard: qty > 0 && filledQty + qty <= orderQty
-    do:
+    when: (status == ACCEPTED || status == PARTIALLY_FILLED) && (qty > 0 && filledQty + qty <= orderQty)
+    set:
       filledQty: filledQty + qty
       status: "filledQty + qty == orderQty ? FILLED : PARTIALLY_FILLED"
   - on: Cancel
-    from: [NEW, ACCEPTED, PARTIALLY_FILLED]
-    do: { status: CANCELLED }
+    when: (status == NEW || status == ACCEPTED || status == PARTIALLY_FILLED)
+    set:
+      status: CANCELLED
   - on: Reject
-    from: NEW
-    do: { status: REJECTED }
-
+    when: status == NEW
+    set:
+      status: REJECTED
 invariants:
-  - name: filled-within-order
+  - name: filled_within_order
     expr: filledQty <= orderQty
-  - name: filled-means-complete
-    expr: "status != FILLED || filledQty == orderQty"
-  - name: partial-means-some-filled
-    expr: "status != PARTIALLY_FILLED || filledQty > 0"
-  - name: draft-untouched
-    expr: "status != DRAFT || (filledQty == 0 && orderQty == 0)"
-
+  - name: filled_means_complete
+    expr: status != FILLED || filledQty == orderQty
+  - name: partial_means_some_filled
+    expr: status != PARTIALLY_FILLED || filledQty > 0
+  - name: draft_untouched
+    expr: status != DRAFT || (filledQty == 0 && orderQty == 0)
 bounds:
   depth: 6
   maxTraces: 10000

@@ -26,10 +26,13 @@ public final class GatekeeperPlugin implements Plugin<Project> {
             t.setDescription("Generates the Java binding and JNI glue from the spec IR.");
             t.getIr().set(ext.getIr());
             t.getJavaPackage().set(ext.getJavaPackage());
+            t.getModel().set(ext.getModel());
+            t.getNativeLibrary().set(ext.getNativeLibrary());
             t.getTraces().set(ext.getTraces());
             t.getJavaOutput().set(project.getLayout().getBuildDirectory().dir("generated/gatekeeper/main/java"));
             t.getNativeOutput().set(project.getLayout().getBuildDirectory().dir("generated/gatekeeper/native"));
             t.getTestOutput().set(project.getLayout().getBuildDirectory().dir("generated/gatekeeper/test/java"));
+            t.getTestResourcesOutput().set(project.getLayout().getBuildDirectory().dir("generated/gatekeeper/test/resources"));
         });
 
         JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
@@ -37,6 +40,7 @@ public final class GatekeeperPlugin implements Plugin<Project> {
         SourceSet test = javaExt.getSourceSets().getByName(SourceSet.TEST_SOURCE_SET_NAME);
         main.getJava().srcDir(generate.flatMap(GenerateTask::getJavaOutput));
         test.getJava().srcDir(generate.flatMap(GenerateTask::getTestOutput));
+        test.getResources().srcDir(generate.flatMap(GenerateTask::getTestResourcesOutput));
         project.getTasks().named("compileJava", t -> t.dependsOn(generate));
 
         project.getTasks().named("processResources", ProcessResources.class, pr ->

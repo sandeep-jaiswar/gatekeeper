@@ -1,26 +1,26 @@
 {
-  "ir": 1,
+  "ir": 2,
   "spec": "person-lifecycle",
-  "cPrefix": "gk_person_lifecycle",
-  "statusField": "status",
-  "statusType": "State",
-  "types": {
-    "State": {
-      "kind": "enum",
+  "abiVersion": 162941095,
+  "enums": [
+    {
+      "name": "State",
       "members": [
         "ACTIVE",
         "SUSPENDED",
         "ARCHIVED"
       ]
     }
-  },
-  "state": [
+  ],
+  "fields": [
     {
       "name": "status",
-      "type": "State",
-      "kind": "enum",
-      "initial": "ACTIVE",
-      "ctype": "uint8_t"
+      "slot": 0,
+      "type": "enum",
+      "enum": "State",
+      "initial": 0,
+      "min": "0",
+      "max": "2"
     }
   ],
   "events": [
@@ -40,6 +40,135 @@
       "params": []
     }
   ],
-  "cStateStruct": "gk_person_lifecycle_state",
-  "abiVersion": 617087930
+  "transitions": [
+    {
+      "index": 0,
+      "event": "Suspend",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "==",
+        "l": {
+          "k": "ref",
+          "name": "status",
+          "scope": "field",
+          "type": "State"
+        },
+        "r": {
+          "k": "enum",
+          "enum": "State",
+          "member": "ACTIVE",
+          "type": "State"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "SUSPENDED",
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "event": "Reactivate",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "==",
+        "l": {
+          "k": "ref",
+          "name": "status",
+          "scope": "field",
+          "type": "State"
+        },
+        "r": {
+          "k": "enum",
+          "enum": "State",
+          "member": "SUSPENDED",
+          "type": "State"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "ACTIVE",
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "event": "Archive",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "||",
+        "l": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "ACTIVE",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "SUSPENDED",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "ARCHIVED",
+            "type": "State"
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [],
+  "bounds": {
+    "depth": "4",
+    "maxTraces": "10000"
+  },
+  "cPrefix": "gk_person_lifecycle",
+  "cStateSlots": 1,
+  "cMaxParams": 0
 }

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/test/core.test.js dist/test/csharp.test.js dist/test/typescript.test.js",
+    "test": "npm run build && node --test dist/test/core*.test.js",
     "gate": "node dist/cli.js"
   },
   "engines": {

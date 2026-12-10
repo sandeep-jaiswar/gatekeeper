@@ -1,5 +1,6 @@
 package io.gatekeeper.gradle;
 
+import io.gatekeeper.codegen.GenConfig;
 import io.gatekeeper.codegen.Generator;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.DirectoryProperty;
@@ -15,9 +16,8 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
 import java.io.IOException;
-import java.nio.file.Path;
 
-/** Generates the Java binding, the JNI glue and (when traces are set) the trace test from the spec IR. */
+/** Generates the Java binding, the JNI glue and (when traces are set) the conformance test from the spec IR. */
 public abstract class GenerateTask extends DefaultTask {
     @InputFile
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -25,6 +25,14 @@ public abstract class GenerateTask extends DefaultTask {
 
     @Input
     public abstract Property<String> getJavaPackage();
+
+    @Input
+    @Optional
+    public abstract Property<String> getModel();
+
+    @Input
+    @Optional
+    public abstract Property<String> getNativeLibrary();
 
     @InputDirectory
     @Optional
@@ -41,19 +49,29 @@ public abstract class GenerateTask extends DefaultTask {
     @Optional
     public abstract DirectoryProperty getTestOutput();
 
+    @OutputDirectory
+    @Optional
+    public abstract DirectoryProperty getTestResourcesOutput();
+
     @TaskAction
     public void generate() {
+        boolean withTraces = getTraces().isPresent();
         try {
-            Path traces = getTraces().isPresent() ? getTraces().get().getAsFile().toPath() : null;
-            Path test = traces == null ? null : getTestOutput().get().getAsFile().toPath();
+            GenConfig cfg = new GenConfig(
+                    getJavaPackage().get(),
+                    getModel().getOrNull(),
+                    getNativeLibrary().getOrNull(),
+                    withTraces ? getTraces().get().getAsFile().toPath() : null,
+                    getJavaOutput().get().getAsFile().toPath());
             Generator.generate(
                     getIr().get().getAsFile().toPath(),
-                    getJavaPackage().get(),
-                    getJavaOutput().get().getAsFile().toPath(),
-                    getNativeOutput().get().getAsFile().toPath(),
-                    test,
-                    traces);
-        } catch (IOException e) {
+                    cfg,
+                    new Generator.Outputs(
+                            getJavaOutput().get().getAsFile().toPath(),
+                            getNativeOutput().get().getAsFile().toPath(),
+                            withTraces ? getTestOutput().get().getAsFile().toPath() : null,
+                            withTraces ? getTestResourcesOutput().get().getAsFile().toPath() : null));
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             throw new org.gradle.api.GradleException("gatekeeper: cannot generate from " + getIr().get() + ": " + e.getMessage(), e);
         }
     }

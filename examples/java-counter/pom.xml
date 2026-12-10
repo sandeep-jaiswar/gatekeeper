@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Sample consumer of the gatekeeper Maven plugin: a team model implementation, one test subclass, and the generated
+  conformance test. Needs the plugin installed first (from adapters/java: mvn install). The build.sh script in this
+  directory does the same steps with javac when Maven is not available. Run: mvn -B verify
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.example</groupId>
+  <artifactId>counter-sample</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>counter sample (gatekeeper Java binding)</name>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <junit.version>5.11.4</junit.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>io.gatekeeper</groupId>
+        <artifactId>gatekeeper-maven-plugin</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <configuration>
+          <ir>${project.basedir}/gatekeeper/counter.ir.json</ir>
+          <javaPackage>com.example.counter.gate</javaPackage>
+          <model>CounterModel</model>
+          <nativeLibrary>gk_counter</nativeLibrary>
+          <traces>${project.basedir}/traces</traces>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>generate</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

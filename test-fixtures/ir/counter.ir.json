@@ -1,0 +1,84 @@
+{
+  "ir": 2,
+  "spec": "counter",
+  "abiVersion": 1592590337,
+  "enums": [
+    { "name": "Mode", "members": ["OFF", "ON", "PAUSED"] }
+  ],
+  "fields": [
+    { "name": "mode", "slot": 0, "type": "enum", "enum": "Mode", "initial": 0, "min": "0", "max": "2" },
+    { "name": "count", "slot": 1, "type": "int", "initial": "0", "min": "0", "max": "10" },
+    { "name": "armed", "slot": 2, "type": "bool", "initial": 0, "min": "0", "max": "1" }
+  ],
+  "events": [
+    { "name": "Start", "index": 0, "params": [] },
+    { "name": "Add", "index": 1, "params": [ { "name": "amount", "type": "int", "min": "0", "max": "5" } ] }
+  ],
+  "transitions": [
+    {
+      "index": 0, "event": "Start", "priority": 0,
+      "when": { "k": "bin", "op": "==", "type": "bool",
+        "l": { "k": "ref", "name": "mode", "scope": "field", "type": "Mode" },
+        "r": { "k": "enum", "enum": "Mode", "member": "OFF", "type": "Mode" } },
+      "set": [
+        { "field": "mode", "expr": { "k": "enum", "enum": "Mode", "member": "ON", "type": "Mode" } },
+        { "field": "armed", "expr": { "k": "bool", "v": true, "type": "bool" } }
+      ]
+    },
+    {
+      "index": 1, "event": "Add", "priority": 0,
+      "when": { "k": "bin", "op": "&&", "type": "bool",
+        "l": { "k": "bin", "op": "==", "type": "bool",
+          "l": { "k": "ref", "name": "mode", "scope": "field", "type": "Mode" },
+          "r": { "k": "enum", "enum": "Mode", "member": "ON", "type": "Mode" } },
+        "r": { "k": "bin", "op": "<=", "type": "bool",
+          "l": { "k": "bin", "op": "+", "type": "int",
+            "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
+            "r": { "k": "ref", "name": "amount", "scope": "param", "type": "int" } },
+          "r": { "k": "int", "v": "10", "type": "int" } } },
+      "set": [
+        { "field": "count", "expr": { "k": "bin", "op": "+", "type": "int",
+            "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
+            "r": { "k": "ref", "name": "amount", "scope": "param", "type": "int" } } }
+      ]
+    },
+    {
+      "index": 2, "event": "Add", "priority": 0,
+      "when": { "k": "bin", "op": "&&", "type": "bool",
+        "l": { "k": "bin", "op": "==", "type": "bool",
+          "l": { "k": "ref", "name": "mode", "scope": "field", "type": "Mode" },
+          "r": { "k": "enum", "enum": "Mode", "member": "ON", "type": "Mode" } },
+        "r": { "k": "bin", "op": ">", "type": "bool",
+          "l": { "k": "bin", "op": "+", "type": "int",
+            "l": { "k": "ref", "name": "count", "scope": "field", "type": "int" },
+            "r": { "k": "ref", "name": "amount", "scope": "param", "type": "int" } },
+          "r": { "k": "int", "v": "10", "type": "int" } } },
+      "set": [
+        { "field": "mode", "expr": { "k": "enum", "enum": "Mode", "member": "PAUSED", "type": "Mode" } }
+      ]
+    },
+    {
+      "index": 3, "event": "Start", "priority": 1,
+      "when": { "k": "bin", "op": "!=", "type": "bool",
+        "l": { "k": "ref", "name": "mode", "scope": "field", "type": "Mode" },
+        "r": { "k": "enum", "enum": "Mode", "member": "PAUSED", "type": "Mode" } },
+      "set": [
+        { "field": "armed", "expr": { "k": "bool", "v": true, "type": "bool" } }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "name": "armed_implies_started",
+      "expr": { "k": "bin", "op": "||", "type": "bool",
+        "l": { "k": "un", "op": "!", "type": "bool", "e": { "k": "ref", "name": "armed", "scope": "field", "type": "bool" } },
+        "r": { "k": "bin", "op": "!=", "type": "bool",
+          "l": { "k": "ref", "name": "mode", "scope": "field", "type": "Mode" },
+          "r": { "k": "enum", "enum": "Mode", "member": "OFF", "type": "Mode" } } }
+    }
+  ],
+  "bounds": { "depth": "6", "maxTraces": "10000" },
+  "cPrefix": "gk_counter",
+  "cStateSlots": 3,
+  "cMaxParams": 1
+}

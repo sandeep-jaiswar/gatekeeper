@@ -1,0 +1,1 @@
+{"trace":"suspend-then-reactivate-returns-to-active","format":2,"init":{"status":"ACTIVE"},"steps":[{"event":"Suspend","params":{},"expect":{"applied":true,"state":{"status":"SUSPENDED"}}},{"event":"Reactivate","params":{},"expect":{"applied":true,"state":{"status":"ACTIVE"}}}]}

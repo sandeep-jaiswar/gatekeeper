@@ -22,15 +22,15 @@ class GatekeeperPluginTest {
 
     private void writeProject(String extraConfig) throws IOException {
         Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"sample\"\n");
-        String ir = repo().resolve("spec/order-lifecycle.ir.json").toString().replace('\\', '/');
-        String traces = repo().resolve("spec/traces").toString().replace('\\', '/');
+        String ir = repo().resolve("examples/java-counter/gatekeeper/counter.ir.json").toString().replace('\\', '/');
+        String traces = repo().resolve("examples/java-counter/traces").toString().replace('\\', '/');
         Files.writeString(project.resolve("build.gradle.kts"), """
                 plugins {
                     id("io.gatekeeper")
                 }
                 gatekeeper {
                     ir.set(file("%s"))
-                    javaPackage.set("io.gatekeeper.example.orders")
+                    javaPackage.set("com.example.counter.gate")
                     traces.set(file("%s"))
                     %s
                 }
@@ -43,26 +43,30 @@ class GatekeeperPluginTest {
         var result = GradleRunner.create().withProjectDir(project.toFile())
                 .withPluginClasspath().withArguments("gatekeeperGenerate").build();
         assertEquals(TaskOutcome.SUCCESS, result.task(":gatekeeperGenerate").getOutcome());
-        Path pkg = project.resolve("build/generated/gatekeeper/main/java/io/gatekeeper/example/orders");
-        assertTrue(Files.exists(pkg.resolve("OrderLifecycle.java")), "facade generated");
-        assertTrue(Files.exists(project.resolve("build/generated/gatekeeper/native/gk_order_lifecycle_jni.c")),
+        Path pkg = project.resolve("build/generated/gatekeeper/main/java/com/example/counter/gate");
+        assertTrue(Files.exists(pkg.resolve("CounterState.java")), "state type generated");
+        assertTrue(Files.exists(pkg.resolve("CounterBridge.java")), "bridge generated");
+        assertTrue(Files.exists(project.resolve("build/generated/gatekeeper/native/gk_counter_jni.c")),
                 "JNI glue generated");
         assertTrue(Files.exists(project.resolve(
-                "build/generated/gatekeeper/test/java/io/gatekeeper/example/orders/OrderLifecycleTraceTest.java")),
-                "trace test generated");
+                "build/generated/gatekeeper/test/java/com/example/counter/gate/CounterConformanceTest.java")),
+                "conformance test generated");
+        assertTrue(Files.exists(project.resolve(
+                "build/generated/gatekeeper/test/resources/gatekeeper-traces/start-tick-done.jsonl")),
+                "trace files copied as test resources");
     }
 
     @Test
     void bundlesNativesUnderThePlatformDirectory() throws IOException {
         Path natives = project.resolve("natives");
         Files.createDirectories(natives);
-        Files.writeString(natives.resolve("gk_order_lifecycle_jni.dll"), "stub");
+        Files.writeString(natives.resolve("gk_counter_jni.dll"), "stub");
         Files.writeString(natives.resolve("libleanshared.dll"), "stub");
         writeProject("nativeDir.set(file(\"natives\"))\n    platform.set(\"win-x64\")");
         GradleRunner.create().withProjectDir(project.toFile())
                 .withPluginClasspath().withArguments("processResources").build();
         Path out = project.resolve("build/resources/main/META-INF/native/win-x64");
-        assertTrue(Files.exists(out.resolve("gk_order_lifecycle_jni.dll")), "JNI library bundled");
+        assertTrue(Files.exists(out.resolve("gk_counter_jni.dll")), "JNI library bundled");
         assertTrue(Files.exists(out.resolve("libleanshared.dll")), "runtime bundled");
     }
 

@@ -1,0 +1,1 @@
+{"trace":"archived-cannot-be-suspended-or-reactivated","format":2,"init":{"status":"ACTIVE"},"steps":[{"event":"Archive","params":{},"expect":{"applied":true,"state":{"status":"ARCHIVED"}}},{"event":"Suspend","params":{},"expect":{"applied":false,"state":{"status":"ARCHIVED"}}},{"event":"Reactivate","params":{},"expect":{"applied":false,"state":{"status":"ARCHIVED"}}}]}

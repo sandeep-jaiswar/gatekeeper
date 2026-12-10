@@ -1,7 +1,9 @@
 package io.gatekeeper.maven;
 
+import io.gatekeeper.codegen.GenConfig;
 import io.gatekeeper.codegen.Generator;
 
+import org.apache.maven.model.Resource;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -14,20 +16,31 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Generates the Java 21 binding for one spec from its IR (see {@code gatekeeper ir}):
- * the typed API under {@code javaPackage}, the JNI bridge class, the JNI C file, and,
- * when {@code traces} is set, a JUnit trace test.
+ * Generates the Java binding for one spec from its IR v2 JSON: the typed API, the package-private JNI bridge
+ * and a native-backed model under {@code javaPackage}, the JNI C file, and, when {@code traces} is set, the
+ * conformance test plus the trace files as test resources.
  */
 @Mojo(name = "generate", defaultPhase = LifecyclePhase.GENERATE_SOURCES, threadSafe = true)
 public class GenerateMojo extends AbstractMojo {
 
-    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
+    /** The spec IR v2 JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
     @Parameter(property = "gatekeeper.ir", required = true)
     private File ir;
 
     /** Package for the generated API. */
     @Parameter(property = "gatekeeper.javaPackage", defaultValue = "io.gatekeeper.generated")
     private String javaPackage;
+
+    /**
+     * Interface name of the model the team implements, for example {@code CounterModel}; the generated prefix
+     * is {@code Counter}. Defaults to the spec name in PascalCase.
+     */
+    @Parameter(property = "gatekeeper.model")
+    private String model;
+
+    /** JNI library base name. Defaults to the IR's cPrefix. */
+    @Parameter(property = "gatekeeper.nativeLibrary")
+    private String nativeLibrary;
 
     /** Where the Java sources are written; added to the compile source roots. */
     @Parameter(property = "gatekeeper.outputDirectory",
@@ -36,10 +49,10 @@ public class GenerateMojo extends AbstractMojo {
 
     /** Where the JNI C file is written. Build it with the native CMake project. */
     @Parameter(property = "gatekeeper.nativeOutputDirectory",
-            defaultValue = "${project.build.directory}/generated-sources/gatekeeper-native")
+            defaultValue = "${project.build.directory}/generated-sources/native")
     private File nativeOutputDirectory;
 
-    /** Directory of trace JSON files. When set, a JUnit trace test is generated. */
+    /** Directory of trace JSON Lines files (*.jsonl). When set, the conformance test is generated. */
     @Parameter(property = "gatekeeper.traces")
     private File traces;
 
@@ -48,19 +61,31 @@ public class GenerateMojo extends AbstractMojo {
             defaultValue = "${project.build.directory}/generated-test-sources/gatekeeper")
     private File testOutputDirectory;
 
+    /** Where the trace files are copied as test resources; added to the test resource roots. */
+    @Parameter(property = "gatekeeper.testResourcesOutputDirectory",
+            defaultValue = "${project.build.directory}/generated-test-resources/gatekeeper")
+    private File testResourcesOutputDirectory;
+
     @Parameter(defaultValue = "${project}", readonly = true)
     private MavenProject project;
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         try {
-            Generator.Result r = Generator.generate(ir.toPath(), javaPackage, outputDirectory.toPath(),
-                    nativeOutputDirectory.toPath(), testOutputDirectory.toPath(),
-                    traces == null ? null : traces.toPath());
+            GenConfig cfg = new GenConfig(javaPackage, model, nativeLibrary,
+                    traces == null ? null : traces.toPath(), outputDirectory.toPath());
+            Generator.Result r = Generator.generate(ir.toPath(), cfg, new Generator.Outputs(
+                    outputDirectory.toPath(), nativeOutputDirectory.toPath(),
+                    testOutputDirectory.toPath(), testResourcesOutputDirectory.toPath()));
             project.addCompileSourceRoot(outputDirectory.getAbsolutePath());
-            if (traces != null) project.addTestCompileSourceRoot(testOutputDirectory.getAbsolutePath());
-            getLog().info("gatekeeper: generated " + javaPackage + "." + r.prefix() + " and " + r.bridgeFqn());
-        } catch (IOException e) {
+            if (traces != null) {
+                project.addTestCompileSourceRoot(testOutputDirectory.getAbsolutePath());
+                Resource resource = new Resource();
+                resource.setDirectory(testResourcesOutputDirectory.getAbsolutePath());
+                project.addTestResource(resource);
+            }
+            getLog().info("gatekeeper: generated " + javaPackage + "." + r.name() + " and " + r.bridgeFqn());
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             throw new MojoExecutionException("gatekeeper: cannot generate from " + ir + ": " + e.getMessage(), e);
         }
     }

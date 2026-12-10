@@ -1,12 +1,10 @@
 {
-  "ir": 1,
+  "ir": 2,
   "spec": "order-lifecycle",
-  "cPrefix": "gk_order_lifecycle",
-  "statusField": "status",
-  "statusType": "State",
-  "types": {
-    "State": {
-      "kind": "enum",
+  "abiVersion": 3119269928,
+  "enums": [
+    {
+      "name": "State",
       "members": [
         "DRAFT",
         "NEW",
@@ -16,36 +14,31 @@
         "CANCELLED",
         "REJECTED"
       ]
-    },
-    "Qty": {
-      "kind": "int",
-      "min": "0",
-      "max": "1000000000"
     }
-  },
-  "state": [
+  ],
+  "fields": [
     {
       "name": "status",
-      "type": "State",
-      "kind": "enum",
-      "initial": "DRAFT",
-      "ctype": "uint8_t"
+      "slot": 0,
+      "type": "enum",
+      "enum": "State",
+      "initial": 0,
+      "min": "0",
+      "max": "6"
     },
     {
       "name": "filledQty",
-      "type": "Qty",
-      "kind": "int",
+      "slot": 1,
+      "type": "int",
       "initial": "0",
-      "ctype": "uint64_t",
       "min": "0",
       "max": "1000000000"
     },
     {
       "name": "orderQty",
-      "type": "Qty",
-      "kind": "int",
+      "slot": 2,
+      "type": "int",
       "initial": "0",
-      "ctype": "uint64_t",
       "min": "0",
       "max": "1000000000"
     }
@@ -57,7 +50,7 @@
       "params": [
         {
           "name": "qty",
-          "type": "Qty",
+          "type": "int",
           "min": "0",
           "max": "1000000000"
         }
@@ -74,7 +67,7 @@
       "params": [
         {
           "name": "qty",
-          "type": "Qty",
+          "type": "int",
           "min": "0",
           "max": "1000000000"
         }
@@ -91,6 +84,553 @@
       "params": []
     }
   ],
-  "cStateStruct": "gk_order_lifecycle_state",
-  "abiVersion": 624133590
+  "transitions": [
+    {
+      "index": 0,
+      "event": "Submit",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "&&",
+        "l": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "DRAFT",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": ">",
+          "l": {
+            "k": "ref",
+            "name": "qty",
+            "scope": "param",
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "0",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "orderQty",
+          "expr": {
+            "k": "ref",
+            "name": "qty",
+            "scope": "param",
+            "type": "int"
+          }
+        },
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "NEW",
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "event": "Accept",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "==",
+        "l": {
+          "k": "ref",
+          "name": "status",
+          "scope": "field",
+          "type": "State"
+        },
+        "r": {
+          "k": "enum",
+          "enum": "State",
+          "member": "NEW",
+          "type": "State"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "ACCEPTED",
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "event": "Fill",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "&&",
+        "l": {
+          "k": "bin",
+          "op": "||",
+          "l": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "status",
+              "scope": "field",
+              "type": "State"
+            },
+            "r": {
+              "k": "enum",
+              "enum": "State",
+              "member": "ACCEPTED",
+              "type": "State"
+            },
+            "type": "bool"
+          },
+          "r": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "status",
+              "scope": "field",
+              "type": "State"
+            },
+            "r": {
+              "k": "enum",
+              "enum": "State",
+              "member": "PARTIALLY_FILLED",
+              "type": "State"
+            },
+            "type": "bool"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "&&",
+          "l": {
+            "k": "bin",
+            "op": ">",
+            "l": {
+              "k": "ref",
+              "name": "qty",
+              "scope": "param",
+              "type": "int"
+            },
+            "r": {
+              "k": "int",
+              "v": "0",
+              "type": "int"
+            },
+            "type": "bool"
+          },
+          "r": {
+            "k": "bin",
+            "op": "<=",
+            "l": {
+              "k": "bin",
+              "op": "+",
+              "l": {
+                "k": "ref",
+                "name": "filledQty",
+                "scope": "field",
+                "type": "int"
+              },
+              "r": {
+                "k": "ref",
+                "name": "qty",
+                "scope": "param",
+                "type": "int"
+              },
+              "type": "int"
+            },
+            "r": {
+              "k": "ref",
+              "name": "orderQty",
+              "scope": "field",
+              "type": "int"
+            },
+            "type": "bool"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "filledQty",
+          "expr": {
+            "k": "bin",
+            "op": "+",
+            "l": {
+              "k": "ref",
+              "name": "filledQty",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "ref",
+              "name": "qty",
+              "scope": "param",
+              "type": "int"
+            },
+            "type": "int"
+          }
+        },
+        {
+          "field": "status",
+          "expr": {
+            "k": "cond",
+            "c": {
+              "k": "bin",
+              "op": "==",
+              "l": {
+                "k": "bin",
+                "op": "+",
+                "l": {
+                  "k": "ref",
+                  "name": "filledQty",
+                  "scope": "field",
+                  "type": "int"
+                },
+                "r": {
+                  "k": "ref",
+                  "name": "qty",
+                  "scope": "param",
+                  "type": "int"
+                },
+                "type": "int"
+              },
+              "r": {
+                "k": "ref",
+                "name": "orderQty",
+                "scope": "field",
+                "type": "int"
+              },
+              "type": "bool"
+            },
+            "a": {
+              "k": "enum",
+              "enum": "State",
+              "member": "FILLED",
+              "type": "State"
+            },
+            "b": {
+              "k": "enum",
+              "enum": "State",
+              "member": "PARTIALLY_FILLED",
+              "type": "State"
+            },
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "event": "Cancel",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "||",
+        "l": {
+          "k": "bin",
+          "op": "||",
+          "l": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "status",
+              "scope": "field",
+              "type": "State"
+            },
+            "r": {
+              "k": "enum",
+              "enum": "State",
+              "member": "NEW",
+              "type": "State"
+            },
+            "type": "bool"
+          },
+          "r": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "status",
+              "scope": "field",
+              "type": "State"
+            },
+            "r": {
+              "k": "enum",
+              "enum": "State",
+              "member": "ACCEPTED",
+              "type": "State"
+            },
+            "type": "bool"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "PARTIALLY_FILLED",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "CANCELLED",
+            "type": "State"
+          }
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "event": "Reject",
+      "priority": 0,
+      "when": {
+        "k": "bin",
+        "op": "==",
+        "l": {
+          "k": "ref",
+          "name": "status",
+          "scope": "field",
+          "type": "State"
+        },
+        "r": {
+          "k": "enum",
+          "enum": "State",
+          "member": "NEW",
+          "type": "State"
+        },
+        "type": "bool"
+      },
+      "set": [
+        {
+          "field": "status",
+          "expr": {
+            "k": "enum",
+            "enum": "State",
+            "member": "REJECTED",
+            "type": "State"
+          }
+        }
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "name": "filled_within_order",
+      "expr": {
+        "k": "bin",
+        "op": "<=",
+        "l": {
+          "k": "ref",
+          "name": "filledQty",
+          "scope": "field",
+          "type": "int"
+        },
+        "r": {
+          "k": "ref",
+          "name": "orderQty",
+          "scope": "field",
+          "type": "int"
+        },
+        "type": "bool"
+      }
+    },
+    {
+      "name": "filled_means_complete",
+      "expr": {
+        "k": "bin",
+        "op": "||",
+        "l": {
+          "k": "bin",
+          "op": "!=",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "FILLED",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "==",
+          "l": {
+            "k": "ref",
+            "name": "filledQty",
+            "scope": "field",
+            "type": "int"
+          },
+          "r": {
+            "k": "ref",
+            "name": "orderQty",
+            "scope": "field",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      }
+    },
+    {
+      "name": "partial_means_some_filled",
+      "expr": {
+        "k": "bin",
+        "op": "||",
+        "l": {
+          "k": "bin",
+          "op": "!=",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "PARTIALLY_FILLED",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": ">",
+          "l": {
+            "k": "ref",
+            "name": "filledQty",
+            "scope": "field",
+            "type": "int"
+          },
+          "r": {
+            "k": "int",
+            "v": "0",
+            "type": "int"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      }
+    },
+    {
+      "name": "draft_untouched",
+      "expr": {
+        "k": "bin",
+        "op": "||",
+        "l": {
+          "k": "bin",
+          "op": "!=",
+          "l": {
+            "k": "ref",
+            "name": "status",
+            "scope": "field",
+            "type": "State"
+          },
+          "r": {
+            "k": "enum",
+            "enum": "State",
+            "member": "DRAFT",
+            "type": "State"
+          },
+          "type": "bool"
+        },
+        "r": {
+          "k": "bin",
+          "op": "&&",
+          "l": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "filledQty",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "int",
+              "v": "0",
+              "type": "int"
+            },
+            "type": "bool"
+          },
+          "r": {
+            "k": "bin",
+            "op": "==",
+            "l": {
+              "k": "ref",
+              "name": "orderQty",
+              "scope": "field",
+              "type": "int"
+            },
+            "r": {
+              "k": "int",
+              "v": "0",
+              "type": "int"
+            },
+            "type": "bool"
+          },
+          "type": "bool"
+        },
+        "type": "bool"
+      }
+    }
+  ],
+  "bounds": {
+    "depth": "6",
+    "maxTraces": "10000"
+  },
+  "cPrefix": "gk_order_lifecycle",
+  "cStateSlots": 3,
+  "cMaxParams": 1
 }
