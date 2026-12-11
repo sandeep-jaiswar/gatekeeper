@@ -206,8 +206,8 @@ final class TestSources {
                     private static Prepared prepare(String label, String line) {
                         Map<String, Object> trace = GkJson.object(GkJson.parse(line));
                         String where = "trace '" + str(trace, "trace") + "' (" + label + ")";
-                        if (!Long.valueOf(2).equals(trace.get("format"))) {
-                            throw new IllegalArgumentException("format must be 2 in " + where);
+                        if (!Long.valueOf(1).equals(trace.get("format"))) {
+                            throw new IllegalArgumentException("format must be 1 in " + where);
                         }
                         requirePresent(trace, "init", "steps");
                         {{state}} init = decodeState(GkJson.object(trace.get("init")));
