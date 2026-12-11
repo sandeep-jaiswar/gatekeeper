@@ -1,0 +1,101 @@
+# Command Reference
+
+All commands take the spec file first. See [[Reading Results|Reading-Results]] for exit codes.
+
+## The everyday commands
+
+| Command | What it does |
+|---|---|
+| `gatekeeper validate <spec.yaml>` | parses and type-checks the spec |
+| `gatekeeper check <spec.yaml> [--depth N]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path |
+| `gatekeeper ir <spec.yaml> [--out <file.json>]` | writes the IR that the generators read |
+| `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
+| `gatekeeper adapter <spec.yaml> --lang node\|python\|go --out <dir> [--name <Pascal>]` | generates a typed adapter; your model file is written once and never overwritten |
+| `gatekeeper test <spec.yaml> (--sut "<cmd>" \| --http <map.yaml>) [options]` | tests your implementation against the proved model |
+
+## `gatekeeper test`
+
+Exactly one of these chooses the system under test:
+
+| Flag | Meaning |
+|---|---|
+| `--sut "<command>"` | a command that starts your adapter (JSON lines over stdin and stdout) |
+| `--http <map.yaml>` | drive a running HTTP service through a YAML mapping |
+
+The oracle:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--lean <dir>` | `lean` | the directory `gatekeeper lean` wrote; the proofs and the oracle are (re)built there |
+| `--oracle <exe>` | | a prebuilt `gk_oracle` binary |
+| `--oracle interpreter` | | the reference interpreter instead of the Lean model; fast and needs no Lean, but **not proved**, so use it for local iteration only |
+
+Scenarios:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--traces <dir>` | none | also run every `.jsonl` trace file in the directory |
+| `--count N` | 100 | number of random walks |
+| `--length N` | 20 | steps per random walk |
+| `--seed N` | 42 | random seed; the same seed gives the same walks |
+| `--no-witnesses` | | skip the one-scenario-per-transition witnesses |
+
+Failures and limits:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--max-failures N` | 5 | stop after this many failing scenarios |
+| `--no-shrink` | | report failures without minimising them |
+| `--shrink-budget N` | 500 | maximum re-runs spent shrinking one failure |
+| `--timeout ms` | 10000 | per request to your adapter or service |
+| `--min-coverage 0..1` | 1 | required transition coverage; below it, exit 8 |
+
+Output:
+
+| Flag | Meaning |
+|---|---|
+| `--junit <file.xml>` | JUnit report |
+| `--json <file.json>` | machine-readable report |
+| `--save-counterexamples <dir>` | write minimal counterexamples as trace files |
+| `--verbose` | print every scenario, not only failures |
+
+## Trace and evidence commands
+
+These work with recorded trace files and the reference semantics, without your code. Use them to curate a
+trace suite, or to produce coverage evidence for the trace suite itself.
+
+| Command | What it does |
+|---|---|
+| `gatekeeper traces <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]` | writes generated traces (witnesses and random walks, defaults 50 × 12 steps) with their expected results |
+| `gatekeeper replay <spec.yaml> --traces <dir>` | checks that every trace file agrees with the spec |
+| `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit f] [--json f]` | replays traces and reports their transition coverage, for CI evidence |
+| `gatekeeper verify <spec.yaml> [--depth N]` | `validate`, `ir` and `check` in one step |
+
+## Native embedding (advanced)
+
+| Command | What it does |
+|---|---|
+| `gatekeeper build [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...` | builds the proved model as a native library with a C ABI, for embedding the model itself in an application (needs CMake and a C toolchain) |
+
+This is separate from testing: `gatekeeper test` never needs it.
+
+## Trace files
+
+Trace files are JSON Lines, one scenario per line (trace format v2). Ints are strings:
+
+```json
+{"trace":"payment-retry-reset","format":2,
+ "init":{"status":"TRIAL","seats":"1","failedPayments":"0"},
+ "steps":[
+   {"event":"StartPaying","params":{},"expect":{"applied":true,"state":{"status":"ACTIVE","seats":"1","failedPayments":"0"}}},
+   {"event":"PaymentFailed","params":{},"expect":{"applied":true,"state":{"status":"PAST_DUE","seats":"1","failedPayments":"1"}}},
+   {"event":"PaymentSucceeded","params":{},"expect":{"applied":true,"state":{"status":"ACTIVE","seats":"1","failedPayments":"0"}}}
+ ]}
+```
+
+(shown wrapped; in the file each scenario is a single line)
+
+- `init` is the start state. Your adapter's `reset` must support it if it is not the initial state.
+- `expect` is what the trace author believes must happen. `gatekeeper test` checks it against the proved
+  model first. A disagreement is a `TRACE ERROR`, and your code is not blamed.
+- `--save-counterexamples` writes this format, so saved failures can go straight into your traces directory.
