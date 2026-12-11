@@ -1,0 +1,129 @@
+// The system under test (SUT): any program, in any language, that speaks the gatekeeper test protocol
+// over stdin/stdout, one JSON object per line (docs/plan/10-functional-testing.md):
+//
+//   -> {"op":"reset","state":{...full state...}}            <- {"ok":true}
+//   -> {"op":"step","event":"E","params":{...}}             <- {"applied":true|false,"state":{...full state...}}
+//
+// Values use the trace v2 encoding: enum member names, ints as decimal strings (JSON numbers are accepted
+// in answers), bools as JSON booleans. An answer {"error":"..."} is a failure of that step. End of input
+// means the run is over; the SUT should exit.
+import type { Value } from "./expr.js";
+import type { Params, State } from "./interpreter.js";
+import { LineProcess, LineProcessError } from "./lineproc.js";
+import type { ScalarType, Spec } from "./spec.js";
+
+export interface SutStep {
+  applied: boolean;
+  state: State;
+}
+
+export interface Sut {
+  reset(state: State): Promise<void>;
+  step(event: string, params: Params): Promise<SutStep>;
+  close(): void;
+}
+
+// The SUT broke the protocol, crashed, timed out or reported an error. It is a test failure, never an
+// oracle failure.
+export class SutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SutError";
+  }
+}
+
+export function encodeWire(t: ScalarType, v: Value): string | boolean {
+  return t.kind === "int" ? String(v) : (v as string | boolean);
+}
+
+export function encodeState(spec: Spec, s: State): Record<string, string | boolean> {
+  return Object.fromEntries(spec.fields.map((f) => [f.name, encodeWire(f.type, s[f.name])]));
+}
+
+export function encodeParams(spec: Spec, event: string, p: Params): Record<string, string | boolean> {
+  const ev = spec.events.find((e) => e.name === event)!;
+  return Object.fromEntries(ev.params.map((x) => [x.name, encodeWire(x.type, p[x.name])]));
+}
+
+// Decodes a state from an SUT answer. Any value of the right JSON type is accepted (an out-of-range int is a
+// divergence the comparison reports, not a protocol error); a missing or mistyped field is a protocol error.
+export function decodeSutState(spec: Spec, raw: unknown): State {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new SutError("state must be an object");
+  const o = raw as Record<string, unknown>;
+  const s: State = {};
+  for (const f of spec.fields) {
+    const v = o[f.name];
+    if (v === undefined) throw new SutError(`state is missing field "${f.name}"`);
+    if (f.type.kind === "int") {
+      if (typeof v === "number" && Number.isSafeInteger(v)) s[f.name] = BigInt(v);
+      else if (typeof v === "string" && /^-?\d+$/.test(v)) s[f.name] = BigInt(v);
+      else throw new SutError(`field "${f.name}" must be an integer, found ${JSON.stringify(v)}`);
+    } else if (f.type.kind === "bool") {
+      if (typeof v !== "boolean") throw new SutError(`field "${f.name}" must be true or false, found ${JSON.stringify(v)}`);
+      s[f.name] = v;
+    } else {
+      if (typeof v !== "string") throw new SutError(`field "${f.name}" must be a member name of ${f.type.of}, found ${JSON.stringify(v)}`);
+      s[f.name] = v;
+    }
+  }
+  const extra = Object.keys(o).filter((k) => !spec.fields.some((f) => f.name === k));
+  if (extra.length) throw new SutError(`state has unknown field "${extra[0]}"`);
+  return s;
+}
+
+function parseAnswer(line: string): Record<string, unknown> {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(line);
+  } catch {
+    throw new SutError(`answer is not JSON: ${line.slice(0, 200)}`);
+  }
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) throw new SutError(`answer must be a JSON object: ${line.slice(0, 200)}`);
+  const o = doc as Record<string, unknown>;
+  if (o.error !== undefined) throw new SutError(`SUT reported an error: ${String(o.error)}`);
+  return o;
+}
+
+// A SUT started from a shell command line. It is restarted after a crash or a timeout, so one bad test
+// case does not fail the rest of the run.
+export class ProcessSut implements Sut {
+  private proc: LineProcess | undefined;
+
+  constructor(
+    private spec: Spec,
+    readonly command: string,
+    private timeoutMs = 10_000,
+    private cwd?: string,
+  ) {}
+
+  private live(): LineProcess {
+    if (!this.proc || !this.proc.alive) this.proc = new LineProcess("SUT", this.command, [], { shell: true, cwd: this.cwd });
+    return this.proc;
+  }
+
+  private async call(req: object): Promise<Record<string, unknown>> {
+    let line: string;
+    try {
+      line = await this.live().request(JSON.stringify(req), this.timeoutMs);
+    } catch (e) {
+      if (e instanceof LineProcessError) throw new SutError(e.message);
+      throw e;
+    }
+    return parseAnswer(line);
+  }
+
+  async reset(state: State): Promise<void> {
+    const o = await this.call({ op: "reset", state: encodeState(this.spec, state) });
+    if (o.ok !== true) throw new SutError(`reset must answer {"ok":true}, got ${JSON.stringify(o)}`);
+  }
+
+  async step(event: string, params: Params): Promise<SutStep> {
+    const o = await this.call({ op: "step", event, params: encodeParams(this.spec, event, params) });
+    if (typeof o.applied !== "boolean") throw new SutError(`step answer needs "applied": true or false, got ${JSON.stringify(o)}`);
+    return { applied: o.applied, state: decodeSutState(this.spec, o.state) };
+  }
+
+  close(): void {
+    this.proc?.close();
+  }
+}

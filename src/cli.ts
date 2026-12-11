@@ -8,13 +8,18 @@ import { runLeanCommand } from "./lean.js";
 import { loadSpec, SpecError, Spec } from "./spec.js";
 import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } from "./traces.js";
 import { buildReport, junitXml, summaryJson } from "./report.js";
+import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
+import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
+import { ProcessSut } from "./sut.js";
 
 // Exit codes (docs/plan/09-generic-gate.md).
 const OK = 0;
 const SPEC_INVALID = 1;
 const INVARIANT_VIOLATED = 2;
+const ORACLE_FAILED = 3;
 const USAGE = 4;
 const DIVERGES = 5;
+const ABI_MISMATCH = 6;
 const COVERAGE_LOW = 8;
 
 function usage(): never {
@@ -24,6 +29,10 @@ function usage(): never {
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
+  gatekeeper test     <spec.yaml> --sut "<command>" [--lean lean | --oracle <exe> | --oracle interpreter]
+                      [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
+                      [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
+                      [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
   gatekeeper lean     <ir.json> --out lean --native native
@@ -105,7 +114,123 @@ function printTrace(trace: { event: string; params: Record<string, unknown> }[])
   }
 }
 
-function main(argv: string[]): number {
+function writeOut(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+// `gatekeeper test`: functional testing of a system under test against the Lean model (src/functional.ts).
+// Exit 0 pass, 3 oracle unavailable or untrustworthy, 5 the SUT diverges or a trace contradicts the model,
+// 6 the oracle was built from a different spec, 8 transition coverage below --min-coverage.
+async function runTest(spec: Spec, rest: string[]): Promise<number> {
+  const sutCmd = flag(rest, "--sut");
+  if (!sutCmd) usage();
+  const minCoverage = Number(flag(rest, "--min-coverage", "1"));
+  if (!Number.isFinite(minCoverage) || minCoverage < 0 || minCoverage > 1) {
+    console.error("--min-coverage must be between 0 and 1");
+    return USAGE;
+  }
+  const timeout = intFlag(rest, "--timeout", 10_000);
+  const verbose = rest.includes("--verbose");
+
+  let oracle: Oracle;
+  const oracleFlag = flag(rest, "--oracle");
+  if (oracleFlag === "interpreter") {
+    oracle = new InterpreterOracle(spec);
+    console.log("oracle: reference interpreter (NOT the proved Lean model; use for local iteration only)");
+  } else {
+    let exe = oracleFlag;
+    if (!exe) {
+      const leanDir = flag(rest, "--lean", "lean")!;
+      const built = buildOracle(leanDir);
+      if (!built.exe) {
+        console.error(built.error);
+        return ORACLE_FAILED;
+      }
+      exe = built.exe;
+    } else if (!existsSync(exe)) {
+      console.error(`no such oracle executable ${exe}`);
+      return USAGE;
+    }
+    oracle = new LeanOracle(spec, exe, timeout);
+    const want = buildIR(spec).abiVersion >>> 0;
+    let got: number | undefined;
+    try {
+      got = await oracle.abi();
+    } catch (e) {
+      console.error(`Lean oracle failed: ${(e as Error).message}`);
+      oracle.close();
+      return ORACLE_FAILED;
+    }
+    if (got !== want) {
+      console.error(
+        `ABI mismatch: the Lean oracle was built from a different spec (oracle 0x${(got ?? 0).toString(16)}, ${spec.name} 0x${want.toString(16)}). ` +
+          `Regenerate: gatekeeper ir <spec.yaml> --out <spec.ir.json>, then gatekeeper lean <spec.ir.json> --out <lean dir>`,
+      );
+      oracle.close();
+      return ABI_MISMATCH;
+    }
+    console.log(`oracle: Lean model ${exe} (abi 0x${want.toString(16).padStart(8, "0")}, proofs checked by lake build)`);
+  }
+
+  const sut = new ProcessSut(spec, sutCmd, timeout);
+  let r;
+  try {
+    r = await runFunctionalTests(spec, oracle, sut, {
+      seed: intFlag(rest, "--seed", 42),
+      count: intFlag(rest, "--count", 100),
+      length: intFlag(rest, "--length", 20),
+      traceDir: flag(rest, "--traces"),
+      witnesses: !rest.includes("--no-witnesses"),
+      shrink: !rest.includes("--no-shrink"),
+      shrinkBudget: intFlag(rest, "--shrink-budget", 500),
+      maxFailures: intFlag(rest, "--max-failures", 5),
+      minCoverage,
+      onCase: (o) => {
+        if (o.status === "pass") {
+          if (verbose) console.log(`pass ${o.name} (${o.steps} steps)`);
+          return;
+        }
+        console.log(`${o.status === "trace-error" ? "TRACE ERROR" : "FAIL"} ${o.where ? `${o.where} ` : ""}${o.name}: ${o.failure!.message}`);
+        if (o.counterexample) for (const l of describeCounterexample(spec, o.counterexample)) console.log(`  ${l}`);
+      },
+    });
+  } catch (e) {
+    if (e instanceof OracleError) {
+      console.error(`oracle failure: ${e.message}`);
+      return ORACLE_FAILED;
+    }
+    throw e;
+  } finally {
+    sut.close();
+    oracle.close();
+  }
+
+  const junit = flag(rest, "--junit");
+  const json = flag(rest, "--json");
+  const cxDir = flag(rest, "--save-counterexamples");
+  if (junit) writeOut(junit, functionalJunit(spec, r));
+  if (json) writeOut(json, functionalJson(spec, r));
+  if (cxDir && r.cases.some((o) => o.counterexample)) {
+    const file = join(cxDir, `counterexamples-${spec.name}.jsonl`);
+    writeOut(file, counterexampleTraces(spec, r));
+    console.log(`wrote minimal counterexamples as trace v2 to ${file}`);
+  }
+
+  console.log(
+    `${spec.name}: ${r.passed}/${r.cases.length} cases pass against the ${r.oracle === "lean" ? "Lean" : "interpreter"} oracle` +
+      `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}; ` +
+      `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
+  );
+  if (r.failed > 0 || r.traceErrors > 0) return DIVERGES;
+  if (!r.coverageOk) {
+    console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);
+    return COVERAGE_LOW;
+  }
+  return OK;
+}
+
+function main(argv: string[]): number | Promise<number> {
   if (argv[0] === "lean") {
     // Reads IR JSON (not YAML); the lean owner implements the command and its exit codes.
     return runLeanCommand(argv.slice(1));
@@ -145,6 +270,9 @@ function main(argv: string[]): number {
       for (const n of spec.notes) console.log(`note: ${n}`);
       return OK;
     }
+
+    case "test":
+      return runTest(spec, rest);
 
     case "check":
       return runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
@@ -256,4 +384,12 @@ function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+Promise.resolve(main(process.argv.slice(2))).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e) => {
+    console.error(e);
+    process.exitCode = 1;
+  },
+);

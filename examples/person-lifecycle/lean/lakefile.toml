@@ -3,3 +3,7 @@ defaultTargets = ["Gatekeeper"]
 
 [[lean_lib]]
 name = "Gatekeeper"
+
+[[lean_exe]]
+name = "gk_oracle"
+root = "GatekeeperOracle"

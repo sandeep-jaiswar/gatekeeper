@@ -683,7 +683,12 @@ ${fields.map((f, i) => `  out[${i + 1}] = (int64_t)${prefix}_next_${raw(f.name)}
 }
 `;
 
+  // ---- Lean oracle executable: the proved `step` answering queries over stdin/stdout ----
+  const oracle = generateOracle(ir, mod);
+
   const files = new Map<string, string>();
+  files.set(`lean/GatekeeperOracle.lean`, oracle);
+  files.set(`lean/lakefile.toml`, LAKEFILE);
   files.set(`lean/Gatekeeper/${mod}/Model.lean`, model);
   files.set(`lean/Gatekeeper/${mod}/Proofs.lean`, proofs);
   files.set(`lean/Gatekeeper/${mod}/Export.lean`, exportsSrc);
@@ -694,6 +699,159 @@ ${fields.map((f, i) => `  out[${i + 1}] = (int64_t)${prefix}_next_${raw(f.name)}
     if (/\b(sorry|admit|axiom)\b/.test(text)) throw new Error(`${path} contains a forbidden placeholder`);
   }
   return { moduleName: mod, cPrefix: prefix, files, obligations };
+}
+
+// ---------- Lean oracle (functional-testing core) ----------
+
+// The Lake package file. The library holds the model and its proofs (the default target, the proof step);
+// the executable `gk_oracle` is the proved model answering step queries for `gatekeeper test`.
+export const LAKEFILE = `name = "gatekeeper"
+defaultTargets = ["Gatekeeper"]
+
+[[lean_lib]]
+name = "Gatekeeper"
+
+[[lean_exe]]
+name = "gk_oracle"
+root = "GatekeeperOracle"
+`;
+
+// Error codes the oracle answers with (\`err <code>\`). -1..-4 are the C ABI codes; -6 and -7 are protocol errors.
+export const ORACLE_ERRORS: Record<string, string> = {
+  "-1": "invalid event index",
+  "-2": "input state out of bounds",
+  "-3": "a result out of bounds (spec error)",
+  "-4": "two equal-priority transitions enabled (spec error)",
+  "-6": "malformed request",
+  "-7": "wrong parameter count for the event",
+};
+
+// Generates GatekeeperOracle.lean: a line protocol over stdin/stdout whose answers come from the same
+// `step` function the proofs are about. Values are integers: enum ordinal, bool 0/1, int value.
+//   request  `abi`                                   answer `abi <abiVersion>`
+//   request  `step <event> <slot_0..slot_n-1> <params...>`
+//   answer   `ok <applied 0|1> <slot_0..slot_n-1>`  or  `err <code>`
+function generateOracle(ir: Ir, mod: string): string {
+  const fields = ir.fields;
+  const n = fields.length;
+  const enumOf = new Map(ir.enums.map((e) => [e.name, e]));
+
+  const ofOrdName = (t: IrType, enumName?: string): string => (t === "bool" ? "ofOrdB" : t === "enum" ? `ofOrd_${raw(enumName!)}` : "");
+  const decode = (t: IrType, v: string, min?: string, max?: string, enumName?: string): string =>
+    t === "int" ? `(if inRange ${leanInt(min!)} ${leanInt(max!)} ${v} then some ${v} else none)` : `${ofOrdName(t, enumName)} ${v}`;
+  const encode = (t: IrType, v: string, enumName?: string): string =>
+    t === "int" ? v : t === "bool" ? `ordB ${v}` : `ord_${raw(enumName!)} ${v}`;
+
+  const enumFns = ir.enums
+    .map((en) => {
+      const E = lid(en.name);
+      const chain = en.members.map((m, i) => `if x = ${i} then some ${E}.${lid(m)} else `).join("");
+      return (
+        `def ofOrd_${raw(en.name)} (x : Int) : Option ${E} :=\n  ${chain}none\n\n` +
+        `def ord_${raw(en.name)} : ${E} → Int\n${en.members.map((m, i) => `  | ${E}.${lid(m)} => ${i}`).join("\n")}\n`
+      );
+    })
+    .join("\n");
+
+  const slotPat = fields.map((_, i) => `s${i}`).join(", ");
+  const machineFn = `def machine? : List Int → Option Machine
+  | [${slotPat}] => do
+${fields.map((f, i) => `      let v${i} ← ${decode(f.type, `s${i}`, f.min, f.max, f.enum)}`).join("\n")}
+      pure { ${fields.map((f, i) => `${lid(f.name)} := v${i}`).join(", ")} }
+  | _ => none`;
+  const slotsFn = `def slots (m : Machine) : List Int :=\n  [${fields.map((f) => encode(f.type, `m.${lid(f.name)}`, f.enum)).join(", ")}]`;
+
+  const eventFns = ir.events
+    .map((ev) => {
+      const E = `Event.${lid(ev.name)}`;
+      if (ev.params.length === 0) {
+        return `def event_${raw(ev.name)}? : List Int → Except Int (Option Event)\n  | [] => .ok (some ${E})\n  | _ => .error (-7)\n`;
+      }
+      const ps = ev.params.map((_, j) => `p${j}`).join(", ");
+      const lets = ev.params
+        .map((p, j) => {
+          if (p.type === "enum" && !enumOf.has(p.enum ?? "")) throw new Error(`unknown enum ${p.enum}`);
+          return `      let a${j} ← ${decode(p.type, `p${j}`, p.min, p.max, p.enum)}`;
+        })
+        .join("\n");
+      return `def event_${raw(ev.name)}? : List Int → Except Int (Option Event)
+  | [${ps}] => .ok <| do
+${lets}
+      pure (${E}${ev.params.map((_, j) => ` a${j}`).join("")})
+  | _ => .error (-7)
+`;
+    })
+    .join("\n");
+  const dispatch = ir.events.map((ev, i) => `  if ev = ${i} then event_${raw(ev.name)}? ps else`).join("\n");
+
+  return `-- ${DO_NOT_EDIT}
+-- The test oracle: the proved model answering step queries for \`gatekeeper test\`. Every answer comes from
+-- \`step\`, \`conflicts\` and \`boundsHold\` in Gatekeeper.${mod}.Model, the definitions Proofs.lean is about.
+--   request  abi                                    answer  abi <abiVersion>
+--   request  step <event> <slot_0..slot_${n - 1}> <params...>
+--   answer   ok <applied 0|1> <slot_0..slot_${n - 1}>   or   err <code>
+-- Values are integers: enum ordinal, bool 0 or 1, int value. Error codes: -1 invalid event index, -2 input
+-- state out of bounds, -3 result out of bounds, -4 equal-priority conflict, -6 malformed request,
+-- -7 wrong parameter count. A parameter outside its declared domain is a rejected step (ok 0), as in the C ABI.
+import Gatekeeper.${mod}.Model
+
+namespace Gatekeeper.${mod}.Oracle
+open Gatekeeper.${mod}
+
+def abiVersion : Nat := ${ir.abiVersion >>> 0}
+
+def inRange (lo hi x : Int) : Bool := decide (lo ≤ x) && decide (x ≤ hi)
+
+def ofOrdB (x : Int) : Option Bool := if x = 0 then some false else if x = 1 then some true else none
+def ordB (b : Bool) : Int := if b then 1 else 0
+
+${enumFns}
+${machineFn}
+
+${slotsFn}
+
+def render (m : Machine) : String := " ".intercalate ((slots m).map toString)
+
+${eventFns}
+-- none: a parameter outside its declared domain, so the step is rejected without consulting the guards.
+def event? (ev : Int) (ps : List Int) : Except Int (Option Event) :=
+${dispatch}
+  .error (-1)
+
+def answer (line : String) : String :=
+  match (line.splitOn " ").filter (fun w => w ≠ "") with
+  | ["abi"] => s!"abi {abiVersion}"
+  | "step" :: rest =>
+    match rest.mapM String.toInt? with
+    | some (ev :: xs) =>
+      match machine? (xs.take ${n}) with
+      | none => "err -2"
+      | some m =>
+        match event? ev (xs.drop ${n}) with
+        | .error c => s!"err {c}"
+        | .ok none => "ok 0 " ++ render m
+        | .ok (some e) =>
+          if conflicts m e then "err -4" else
+          match step m e with
+          | .applied m' => if boundsHold m' then "ok 1 " ++ render m' else "err -3"
+          | .rejected => "ok 0 " ++ render m
+    | _ => "err -6"
+  | _ => "err -6"
+
+end Gatekeeper.${mod}.Oracle
+
+partial def gkOracleLoop (stdin stdout : IO.FS.Stream) : IO Unit := do
+  let line ← stdin.getLine
+  if line.isEmpty then return
+  let t := (line.replace "\\n" "").replace "\\r" ""
+  if !t.isEmpty then
+    stdout.putStrLn (Gatekeeper.${mod}.Oracle.answer t)
+    stdout.flush
+  gkOracleLoop stdin stdout
+
+def main : IO Unit := do
+  gkOracleLoop (← IO.getStdin) (← IO.getStdout)
+`;
 }
 
 // ---------- the `lean` command ----------

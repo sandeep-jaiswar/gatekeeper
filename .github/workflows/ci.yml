@@ -91,6 +91,61 @@ jobs:
             echo "unproven declaration found"; exit 1
           fi
 
+  functional:
+    # gatekeeper test (docs/plan/10-functional-testing.md): the proved Lean model is the oracle, the hand-written
+    # implementations in examples/counter-sut are the systems under test. Correct ones must pass; the seeded bugs
+    # must be found (exit 5). The reference SUT runs cross-check the Lean oracle against the interpreter.
+    name: functional testing with the Lean oracle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - name: build the proofs and the oracle executables
+        run: |
+          for d in lean examples/order-lifecycle/lean examples/person-lifecycle/lean; do
+            (cd "$d" && lake build Gatekeeper gk_oracle)
+          done
+      - name: unit tests, including the Lean oracle tests
+        run: npm test
+      - name: correct implementations pass (Node and Python)
+        run: |
+          node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs" \
+            --traces examples/java-counter/traces --count 200 --junit build/test-counter.junit.xml --json build/test-counter.json
+          node dist/cli.js test spec/counter.yaml --sut "python3 examples/counter-sut/counter_sut.py" --count 200
+      - name: seeded bugs are found (exit 5) with a minimal counterexample
+        run: |
+          for bug in no-done restart; do
+            set +e
+            node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs --bug $bug" \
+              --save-counterexamples build/cx-$bug
+            code=$?
+            set -e
+            if [ "$code" != 5 ]; then echo "bug $bug: expected exit 5, got $code"; exit 1; fi
+            # The counterexamples are correct behaviour per the model: they replay and pass the fixed code.
+            node dist/cli.js replay spec/counter.yaml --traces build/cx-$bug
+            node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs" \
+              --traces build/cx-$bug --count 0 --no-witnesses --min-coverage 0
+          done
+      - name: Lean oracle agrees with the reference interpreter on the domain examples
+        run: |
+          for s in order-lifecycle person-lifecycle; do
+            d=examples/$s
+            node dist/cli.js test $d/spec/$s.yaml --lean $d/lean --sut "node tools/reference_sut.mjs $d/spec/$s.yaml" \
+              --traces $d/spec/traces --count 500 --length 30
+          done
+
   native:
     name: native libraries and trace replay through the C ABI
     runs-on: ubuntu-latest

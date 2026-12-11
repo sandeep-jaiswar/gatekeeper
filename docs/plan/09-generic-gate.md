@@ -233,7 +233,12 @@ gatekeeper build     [--lean lean] [--native native] [--out build/native]
 gatekeeper java      --config gatekeeper.yaml          # Java sources, JNI C, resources
 gatekeeper verify    <spec.yaml>                       # validate + ir + lean build + check
 gatekeeper report    <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
+gatekeeper test      <spec.yaml> --sut "<command>" [--lean lean] ...   # functional testing, Lean as oracle
 ```
+
+`test` is specified in [10-functional-testing.md](10-functional-testing.md). It uses the exit codes below.
+`gatekeeper lean` also writes `GatekeeperOracle.lean` and the package's `lakefile.toml`, which declares the
+`gk_oracle` executable next to the library.
 
 `report` replays the trace set and measures transition coverage; it does not read `gatekeeper.yaml`
 (the coverage threshold is a flag). Exit codes: 0 ok, 1 spec invalid, 2 invariant violated, 3 proof or

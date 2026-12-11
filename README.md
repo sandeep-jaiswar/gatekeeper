@@ -8,7 +8,10 @@ A conformance gate for stateful logic. Describe a state machine once, in a domai
    and transitions of equal priority are mutually exclusive,
 3. **generates** a binding over the proved model (Java first) with a JUnit conformance test,
 4. **replays** the team's trace set through their production implementation in CI, and reports
-   which spec transitions the evidence covers.
+   which spec transitions the evidence covers,
+5. **tests** any implementation, in any language, against the proved model: `gatekeeper test` generates
+   test cases, takes every expected result from the Lean model (the oracle), drives the system under test
+   over a JSON-lines protocol, and shrinks each failure to a minimal counterexample.
 
 No domain vocabulary is built in. The design and the frozen contract are in
 [docs/plan/09-generic-gate.md](docs/plan/09-generic-gate.md).
@@ -21,6 +24,11 @@ No domain vocabulary is built in. The design and the frozen contract are in
   a failing obligation prints its goal and exits 3.
 - **Native**: generic C ABI (`<prefix>_init`, `<prefix>_abi_version`, `<prefix>_step`) built as a shared
   library. The example specs' traces replay through it with `tools/native_replay.py`.
+- **Functional testing** (`gatekeeper test`): a generated Lean executable (`gk_oracle`) answers every
+  expected result from the proved `step`; answers are cross-checked against the reference interpreter. Test
+  cases are shortest witnesses, seeded random walks and trace files. Failures are shrunk and can be saved as
+  regression traces. The SUT protocol is language-neutral; see
+  [docs/plan/10-functional-testing.md](docs/plan/10-functional-testing.md) and `examples/counter-sut/`.
 - **Java 21**: generator, JNI bridge, JUnit conformance test, Maven and Gradle plugins. Sample:
   `examples/java-counter` (its negative fixture must fail).
 - **Not yet**: Windows and macOS native builds in CI, the TypeScript and C# bindings (next phases).
@@ -40,7 +48,13 @@ node dist/cli.js report spec/counter.yaml --traces examples/java-counter/traces 
   --junit build/counter.junit.xml --json build/counter.json
 node dist/cli.js ir spec/counter.yaml --out spec/counter.ir.json
 node dist/cli.js lean spec/counter.ir.json --out lean --native native   # proofs run here
+node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs"   # Lean is the oracle
+node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs --bug no-done"  # exit 5
 ```
+
+`test` exit codes: 0 pass, 3 the Lean oracle failed to build or disagrees with the interpreter, 5 the system
+under test diverges from the model (a minimal counterexample is printed), 6 the oracle is from a different
+spec, 8 transition coverage below `--min-coverage`.
 
 `report` exit codes: 0 pass, 5 a trace diverges from the model, 8 transition coverage below
 `--min-coverage`. The other exit codes are in the contract.
@@ -53,11 +67,15 @@ node dist/cli.js lean spec/counter.ir.json --out lean --native native   # proofs
 - `examples/order-lifecycle/`, `examples/person-lifecycle/` — domain examples: spec, IR, traces, and their
   own Lean project and native output (`spec/v1/` keeps the v1 originals of order-lifecycle).
 - `src/` — TypeScript core: spec loader and validator, expressions, interpreter, checker, traces, IR,
-  report, and the Lean generator (`lean.ts`).
-- `lean/`, `native/` — the core's own Lean project and C output, generated from `spec/counter.ir.json`.
+  report, the Lean generator (`lean.ts`), and functional testing (`functional.ts`, `oracle.ts`, `sut.ts`).
+- `examples/counter-sut/` — hand-written systems under test for `gatekeeper test` (Node with seeded bugs,
+  Python).
+- `tools/reference_sut.mjs` — a system under test for any spec, answered by the reference interpreter.
+- `lean/`, `native/` — the core's own Lean project (model, proofs, oracle executable) and C output, generated
+  from `spec/counter.ir.json`.
 - `adapters/java/` — code generator, Maven plugin, Gradle plugin.
 - `tools/native_replay.py` — replays a trace directory through a built shared library.
-- `.github/workflows/ci.yml` — core, Lean, native and Java-sample jobs.
+- `.github/workflows/ci.yml` — core, Lean, functional-testing, native and Java-sample jobs.
 
 ## Known limits
 
