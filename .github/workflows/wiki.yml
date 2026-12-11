@@ -37,7 +37,7 @@ jobs:
           fi
 
       - name: mirror docs/wiki into the wiki
-        run: rsync -a --delete --exclude .git docs/wiki/ wiki/
+        run: rsync -a --checksum --delete --exclude .git docs/wiki/ wiki/
 
       - name: commit and push
         working-directory: wiki
