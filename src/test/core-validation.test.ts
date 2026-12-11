@@ -21,7 +21,7 @@ const expectedRule: Record<string, string> = {
   "no-unknown-names.yaml": "no-unknown-names",
   "identifier.yaml": "identifier",
   "name-collision.yaml": "name-collision",
-  "schema-v1-keys.yaml": "schema",
+  "schema-unknown-keys.yaml": "schema",
 };
 
 test("the valid base fixture loads", () => {
@@ -63,7 +63,7 @@ test("every contract rule id has a negative test", () => {
 // In-memory variants for rules whose defect is easiest to state as a document edit.
 const doc = (fieldLine: string, extra = ""): unknown =>
   parseYaml(`
-spec: 2
+spec: 1
 name: inline
 fields:
   ${fieldLine}
@@ -77,7 +77,7 @@ ${extra}`);
 
 test("type-int-range: an enum initial must be a member of its enum", () => {
   const d = parseYaml(`
-spec: 2
+spec: 1
 name: inline
 enums:
   E: [P, Q]
@@ -102,16 +102,9 @@ test("spec-version: a missing spec key is rejected", () => {
   );
 });
 
-test("spec-version: the v1 original order-lifecycle is rejected", () => {
-  assert.throws(
-    () => loadSpec(join(orderDir, "v1", "order-lifecycle.yaml")),
-    (e: unknown) => e instanceof SpecError && e.rule === "spec-version",
-  );
-});
-
 test("no-unknown-names: a parameter is not visible in invariants", () => {
   const d = parseYaml(`
-spec: 2
+spec: 1
 name: inline
 fields:
   x: { type: int, min: 0, max: 5, initial: 0 }
@@ -128,7 +121,7 @@ invariants:
 
 test("expr-types: a constant zero divisor is rejected", () => {
   const d = parseYaml(`
-spec: 2
+spec: 1
 name: inline
 fields:
   x: { type: int, min: 0, max: 5, initial: 0 }
@@ -144,7 +137,7 @@ transitions:
 
 test("a partially overlapping int result is accepted (left to the checker and Lean)", () => {
   const d = parseYaml(`
-spec: 2
+spec: 1
 name: inline
 fields:
   x: { type: int, min: 0, max: 5, initial: 0 }

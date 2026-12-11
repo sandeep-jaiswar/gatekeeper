@@ -255,7 +255,7 @@ final class TestSources {
                         return s;
                     }
 
-                    /** Integers are decimal strings in trace format 2. */
+                    /** Integers are decimal strings in the trace format. */
                     private static long integer(Map<String, Object> m, String key) {
                         return Long.parseLong(str(m, key));
                     }
@@ -267,7 +267,7 @@ final class TestSources {
                         return b;
                     }
 
-                    /** Enums are member names in trace format 2. */
+                    /** Enums are member names in the trace format. */
                     private static <E extends Enum<E>> E enumNamed(Class<E> type, Map<String, Object> m, String key) {
                         String name = str(m, key);
                         for (E e : type.getEnumConstants()) {

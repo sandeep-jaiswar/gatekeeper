@@ -22,4 +22,3 @@ coverage/
 # Gradle caches for the Java adapter and samples
 .gradle/
 !adapters/java/gatekeeper-gradle-plugin/gradle/wrapper/gradle-wrapper.jar
-!examples/legacy-v1/java-orders-gradle/gradle/wrapper/gradle-wrapper.jar

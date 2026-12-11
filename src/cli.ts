@@ -246,7 +246,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   if (cxDir && r.cases.some((o) => o.counterexample)) {
     const file = join(cxDir, `counterexamples-${spec.name}.jsonl`);
     writeOut(file, counterexampleTraces(spec, r));
-    console.log(`wrote minimal counterexamples as trace v2 to ${file}`);
+    console.log(`wrote minimal counterexamples as trace files to ${file}`);
   }
 
   console.log(
@@ -365,7 +365,7 @@ function main(argv: string[]): number | Promise<number> {
       const text = irJson(spec);
       if (out) {
         writeFileSync(out, text);
-        console.log(`wrote IR v2 for ${spec.name} to ${out}`);
+        console.log(`wrote IR for ${spec.name} to ${out}`);
       } else {
         process.stdout.write(text);
       }

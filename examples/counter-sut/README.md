@@ -20,5 +20,5 @@ node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter
 ```
 
 The last run exits 5 and prints a minimal counterexample: `Start` and four ticks that reach 10, where the
-model says `DONE` and the implementation stays `RUNNING`. The counterexample is saved as a trace v2 file
+model says `DONE` and the implementation stays `RUNNING`. The counterexample is saved as a trace file
 and can be committed as a regression trace.

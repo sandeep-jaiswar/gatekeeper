@@ -84,10 +84,10 @@ This is separate from testing: `gatekeeper test` never needs it.
 
 ## Trace files
 
-Trace files are JSON Lines, one scenario per line (trace format v2). Ints are strings:
+Trace files are JSON Lines, one scenario per line (trace format 1). Ints are strings:
 
 ```json
-{"trace":"payment-retry-reset","format":2,
+{"trace":"payment-retry-reset","format":1,
  "init":{"status":"TRIAL","seats":"1","failedPayments":"0"},
  "steps":[
    {"event":"StartPaying","params":{},"expect":{"applied":true,"state":{"status":"ACTIVE","seats":"1","failedPayments":"0"}}},

@@ -1,5 +1,5 @@
-// Trace format v2: JSON Lines, one trace per line (docs/plan/09-generic-gate.md).
-//   {"trace":"name","format":2,"init":{...full state...},
+// Trace format 1: JSON Lines, one trace per line (docs/plan/09-generic-gate.md).
+//   {"trace":"name","format":1,"init":{...full state...},
 //    "steps":[{"event":"E","params":{...},"expect":{"applied":true,"state":{...full state...}}}]}
 // Enum values are member names, ints are decimal strings, bools are JSON booleans.
 import { specEnum, ScalarType, Spec } from "./spec.js";
@@ -9,7 +9,7 @@ import { candidateValues, collectLiterals, prng, randomValue } from "./domain.js
 import { eventPlans } from "./check.js";
 import type { Value } from "./expr.js";
 
-export const TRACE_FORMAT = 2;
+export const TRACE_FORMAT = 1;
 
 // A trace that does not parse against the model, or that the reference interpreter contradicts.
 export class TraceError extends Error {

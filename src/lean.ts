@@ -1,10 +1,11 @@
-// Generator from the IR v2 JSON document (output of `gatekeeper ir`) to the Lean model, its proofs,
+// Generator from the IR JSON document (output of `gatekeeper ir`) to the Lean model, its proofs,
 // the scalar export layer, the public C header and the C shim. It reads the IR only: never YAML, never spec.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { BUILD_OK, BUILD_PROOF_FAILED, lakeBuild } from "./build.js";
+import { IR_VERSION } from "./ir.js";
 
-// ---------- IR v2 (see docs/plan/09-generic-gate.md) ----------
+// ---------- IR (see docs/plan/09-generic-gate.md) ----------
 
 export type IrType = "int" | "bool" | "enum";
 
@@ -125,7 +126,7 @@ function leanInt(v: string): string {
 }
 
 function validate(ir: Ir): void {
-  if (ir.ir !== 2) throw new Error(`expected IR version 2, got ${ir.ir}`);
+  if (ir.ir !== IR_VERSION) throw new Error(`expected IR version ${IR_VERSION}, got ${ir.ir}`);
   if (ir.cStateSlots !== ir.fields.length) throw new Error("cStateSlots does not match the number of fields");
   if (ir.fields.some((f, i) => f.slot !== i)) throw new Error("field slots must be 0..n-1 in declaration order");
   if (ir.events.some((e, i) => e.index !== i)) throw new Error("event indices must be 0..n-1 in declaration order");

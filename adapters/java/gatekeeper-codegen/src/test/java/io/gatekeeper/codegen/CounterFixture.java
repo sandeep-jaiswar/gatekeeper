@@ -30,7 +30,7 @@ final class CounterFixture {
     }
 
     static Ir irWithVersion(int version) throws IOException {
-        return read(text().replace("\"ir\": 2", "\"ir\": " + version));
+        return read(text().replace("\"ir\": 1", "\"ir\": " + version));
     }
 
     static String text() throws IOException {

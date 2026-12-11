@@ -1,5 +1,8 @@
 # 01 — Spec format (IR)
 
+> **Historical.** This is the pre-release draft format, never released. The released spec format 1, the
+> IR and the trace format are defined in [09-generic-gate.md](09-generic-gate.md).
+
 Specs are YAML files under `spec/`. One file describes one state machine. The format is
 deliberately small so that every language adapter and the reference interpreter
 implement the same semantics.

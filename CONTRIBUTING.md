@@ -36,7 +36,7 @@ PATH.
 | `src/test/` | tests, run by `npm test` (`node --test`) |
 | `adapters/runtime/` | the protocol libraries vendored into generated Node, Python and Go adapters |
 | `adapters/java/` | the Java code generator and the Maven and Gradle plugins |
-| `examples/` | worked examples; `examples/legacy-v1` is kept for reference and not built by CI |
+| `examples/` | worked examples, each built and tested by CI |
 | `lean/`, `native/`, `spec/` | the counter example's spec and its committed, generated Lean and C files |
 | `docs/plan/` | design notes |
 | `docs/wiki/` | the user guide, published to the GitHub wiki by CI |

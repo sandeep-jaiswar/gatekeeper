@@ -1,4 +1,4 @@
-spec: 2
+spec: 1
 name: counter
 description: A counter that starts once, counts to ten in steps, and then finishes. Domain-neutral example.
 

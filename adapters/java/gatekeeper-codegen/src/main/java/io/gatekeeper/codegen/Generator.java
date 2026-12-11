@@ -5,7 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Generates the Java binding for one spec from its IR v2 JSON and the {@code java:} config. Build tools (Maven,
+ * Generates the Java binding for one spec from its IR JSON and the {@code java:} config. Build tools (Maven,
  * Gradle) and the {@link Main} command line all call this, so the output is the same whichever tool runs it.
  * The output is deterministic: the same IR and config always produce byte-identical files.
  */

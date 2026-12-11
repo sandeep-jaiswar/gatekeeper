@@ -12,7 +12,7 @@ import Gatekeeper.PersonLifecycle.Model
 namespace Gatekeeper.PersonLifecycle.Oracle
 open Gatekeeper.PersonLifecycle
 
-def abiVersion : Nat := 162941095
+def abiVersion : Nat := 696518061
 
 def inRange (lo hi x : Int) : Bool := decide (lo ≤ x) && decide (x ≤ hi)
 

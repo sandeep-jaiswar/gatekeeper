@@ -1,1 +1,1 @@
-{"trace":"archive-from-active","format":2,"init":{"status":"ACTIVE"},"steps":[{"event":"Archive","params":{},"expect":{"applied":true,"state":{"status":"ARCHIVED"}}}]}
+{"trace":"archive-from-active","format":1,"init":{"status":"ACTIVE"},"steps":[{"event":"Archive","params":{},"expect":{"applied":true,"state":{"status":"ARCHIVED"}}}]}

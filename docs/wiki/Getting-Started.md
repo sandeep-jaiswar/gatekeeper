@@ -37,7 +37,7 @@ hand.
 In your own project, create `gatekeeper/subscription.yaml`:
 
 ```yaml
-spec: 2
+spec: 1
 name: subscription
 description: A paid subscription with a trial, payment retries, and cancellation.
 
@@ -98,7 +98,7 @@ ok: subscription: 3501 states to depth 6, exhaustive over all parameter values
 
 ```text
 $ gatekeeper ir gatekeeper/subscription.yaml --out gatekeeper/subscription.ir.json
-wrote IR v2 for subscription to gatekeeper/subscription.ir.json
+wrote IR for subscription to gatekeeper/subscription.ir.json
 
 $ gatekeeper lean gatekeeper/subscription.ir.json --out gatekeeper/lean --native gatekeeper/native
 wrote gatekeeper/lean/lean-toolchain (leanprover/lean4:v4.36.0)
@@ -251,7 +251,7 @@ FAIL random-42-0008: step 10 PaymentSucceeded(): failedPayments is 2, expected 0
     2. PaymentSucceeded() -> applied=true {status: ACTIVE, seats: 1, failedPayments: 0}  <-- diverges
     SUT gave applied=true {status: ACTIVE, seats: 1, failedPayments: 1}
     step 2 PaymentSucceeded(): failedPayments is 1, expected 0
-wrote minimal counterexamples as trace v2 to gatekeeper/traces/counterexamples-subscription.jsonl
+wrote minimal counterexamples as trace files to gatekeeper/traces/counterexamples-subscription.jsonl
 subscription: 14/15 cases pass against the Lean oracle, 1 fail; transition coverage 100.0% (6/6)
 ```
 

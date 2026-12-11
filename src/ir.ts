@@ -1,11 +1,11 @@
-// IR v2: the only input the Lean, native and Java generators read (docs/plan/09-generic-gate.md).
+// The IR (version 1): the only input the Lean, native and Java generators read (docs/plan/09-generic-gate.md).
 // Deterministic: the same spec gives the same bytes. Integers are decimal strings, except enum and
 // bool `initial` values, which are ordinals (enum) or 0/1 (bool), as the contract's example shows.
 import { createHash } from "node:crypto";
 import { exprJson } from "./expr.js";
 import { specEnum, type ScalarType, type Spec } from "./spec.js";
 
-export const IR_VERSION = 2;
+export const IR_VERSION = 1;
 
 export interface IRDocument {
   ir: number;

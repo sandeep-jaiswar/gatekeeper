@@ -1,2 +1,0 @@
-FAIL overfill-is-rejected-and-state-unchanged step 2: result Applied, expected Rejected
-traces: 4, failing: 1

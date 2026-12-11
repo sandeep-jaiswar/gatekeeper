@@ -65,7 +65,7 @@ one JSON request per line on stdin and writes one JSON answer per line on stdout
 <- {"applied":true,"state":{"phase":"RUNNING","count":"3","armed":true}}
 ```
 
-- Values use the trace v2 encoding: enum member names, ints as decimal strings, bools as JSON booleans.
+- Values use the trace encoding: enum member names, ints as decimal strings, bools as JSON booleans.
   In answers, ints may also be JSON numbers.
 - `reset` carries a full state. Generated cases start from the spec's initial state. Hand-written traces
   may start anywhere, so the SUT must be able to arrange any valid state (the "arrange" of a functional
@@ -95,7 +95,7 @@ derived from the oracle.
   (`--no-witnesses` turns them off).
 - **Random walks**: `--count` walks of `--length` steps from `--seed`. Parameters mix boundary and literal
   candidates with uniform draws, so rejected steps (guards false, parameters out of range) are tested too.
-- **Traces**: every `.jsonl` file under `--traces` (trace format v2). A trace's written expectations are
+- **Traces**: every `.jsonl` file under `--traces` (trace format 1). A trace's written expectations are
   compared with the oracle first. If they contradict the proved model, the case is a **trace error**, not
   a SUT failure.
 
@@ -107,7 +107,7 @@ bools to false). A candidate is kept when it still fails. Every candidate is re-
 counterexample always records correct behaviour. `--shrink-budget` caps SUT runs per failure (default 500);
 `--no-shrink` turns shrinking off.
 
-`--save-counterexamples <dir>` writes the minimal counterexamples as trace v2 lines. Commit them as
+`--save-counterexamples <dir>` writes the minimal counterexamples as trace lines. Commit them as
 regression traces: they replay with `gatekeeper replay` and `report`, feed `gatekeeper test --traces`, and
 drive the generated Java conformance test.
 

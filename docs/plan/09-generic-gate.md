@@ -1,4 +1,4 @@
-# 09 — Generic conformance gate (spec v2) — frozen contract
+# 09 — Generic conformance gate (spec format 1) — frozen contract
 
 Status: **frozen for implementation.** Changes to this document require updating every
 consumer listed under "Ownership". Supersedes the domain-specific shapes in `01-spec-format.md`.
@@ -25,10 +25,10 @@ Decisions:
 
 Output: exit code, JUnit XML, JSON summary. Failures include the shortest counterexample.
 
-## Spec v2 (YAML)
+## Spec format 1 (YAML)
 
 ```yaml
-spec: 2
+spec: 1
 name: <identifier>                  # messages and file names only
 enums:
   <EnumName>: [<Member>, ...]       # member names are unique across ALL enums, fields and events
@@ -83,10 +83,7 @@ Semantics of one step `step(state, event, params)`:
 6. If any resulting int falls outside its bounds, that is a spec error (`bounds` violation),
    not a silent wrap. The Lean proof rules this out for valid inputs.
 
-Migration from v1: `gatekeeper migrate` is a one-off, out of the gate. v1 `from: [...]` becomes
-`when: status == A || status == B`; v1 `int qty` parameters keep their names.
-
-## IR v2 (JSON, output of `gatekeeper ir`)
+## IR version 1 (JSON, output of `gatekeeper ir`)
 
 This is the **only** input the Lean, native and Java generators read. They do not parse YAML.
 Integers are decimal strings (64-bit safe). The document is deterministic for the same spec.
@@ -186,12 +183,12 @@ Generated from IR and `gatekeeper.yaml`. Names come from configuration, never fr
 - The native library is bundled in the jar under `META-INF/native/<os>-<arch>/`.
   JDK 21 uses JNI. The loader checks `abi_version` against the IR value at load and refuses a mismatch.
 
-## Trace format v2 (language-neutral, JSON Lines)
+## Trace format 1 (language-neutral, JSON Lines)
 
 One trace per line:
 
 ```json
-{"trace":"submit-then-fill","format":2,
+{"trace":"submit-then-fill","format":1,
  "init":{"status":"DRAFT","filled":"0","open":false},
  "steps":[
    {"event":"Submit","params":{"qty":"10"},
@@ -248,19 +245,17 @@ build failed, 4 usage, 5 trace divergence, 6 ABI mismatch, 8 transition coverage
 
 | Area | Owner | Files |
 |------|-------|-------|
-| Spec v2 parser/validator, expression typing, interpreter, checker, traces, IR v2 emitter, CLI core, migration, TS unit tests | **core** | `src/spec.ts`, `src/expr.ts`, `src/interpreter.ts`, `src/check.ts`, `src/traces.ts`, `src/ir.ts`, `src/cli.ts`, `src/migrate.ts`, `src/test/core*.ts`, `spec/*.yaml`, `spec/traces*/` |
+| Spec parser/validator, expression typing, interpreter, checker, traces, IR emitter, CLI core, TS unit tests | **core** | `src/spec.ts`, `src/expr.ts`, `src/interpreter.ts`, `src/check.ts`, `src/traces.ts`, `src/ir.ts`, `src/cli.ts`, `src/test/core*.ts`, `spec/*.yaml`, `spec/traces*/` |
 | Lean generator, C ABI shim, native build, Lean proofs | **lean** | `src/lean.ts`, `src/build.ts`, `lean/**`, `native/**` (reads IR JSON only) |
 | Java generator, JNI C, JUnit conformance, Maven and Gradle plugins, sample project | **java** | `adapters/java/**`, `examples/java-*`, `src/java-config.ts` (config reader, if needed) |
 | CI workflow and docs | **lead** (integration) | `.github/workflows/ci.yml`, `README.md`, `docs/plan/**` |
 
-TypeScript and C# adapters (`src/adapters/*.ts`, `adapters/csharp`, `adapters/typescript`,
-`adapters/person-lifecycle`) target the v1 model. They are **out of the v2 build** and excluded
-from `npm test` until the TypeScript and C# phases port them. They stay in git history and in the
-tree, marked legacy.
+The TypeScript and C# bindings of the pre-release draft format were removed before 1.0.0; they remain
+in git history. Node, Python and Go code is tested through `gatekeeper test` adapters (doc 11).
 
 ## Phases
 
-1. Core: v2 parser, validator, interpreter, checker, traces, IR v2, migration of the two example specs.
+1. Core: parser, validator, interpreter, checker, traces, IR, the two example specs.
 2. Lean: generic model, proofs (including priority disjointness), C ABI shim, native library build.
 3. Java: generator, JNI bridge, JUnit conformance, sample project, Maven and Gradle wiring.
 4. Gate: `verify`, `report` (JUnit and JSON, coverage), CI job and GitHub Action.
@@ -268,8 +263,8 @@ tree, marked legacy.
 
 ## Open questions (decided here; revisit only with a reason)
 
-- No quantifiers in v2 invariants. Revisit when a team needs "for all items", which requires a
-  collection type not in v2.
+- No quantifiers in invariants. Revisit when a team needs "for all items", which requires a
+  collection type not in format 1.
 - Time and randomness are explicit event parameters. The model is pure.
 - Overflow: expression arithmetic is mathematical (unbounded) in the model; results are checked
   against bounds, so overflow shows up as a bounds violation, never a wrap.

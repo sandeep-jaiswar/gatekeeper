@@ -4,7 +4,7 @@
 //   -> {"op":"reset","state":{...full state...}}            <- {"ok":true}
 //   -> {"op":"step","event":"E","params":{...}}             <- {"applied":true|false,"state":{...full state...}}
 //
-// Values use the trace v2 encoding: enum member names, ints as decimal strings (JSON numbers are accepted
+// Values use the trace encoding: enum member names, ints as decimal strings (JSON numbers are accepted
 // in answers), bools as JSON booleans. An answer {"error":"..."} is a failure of that step. End of input
 // means the run is over; the SUT should exit.
 import type { Value } from "./expr.js";

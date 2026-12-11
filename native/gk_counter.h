@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* ABI version: the IR abiVersion. Bindings compare it with the value they were generated from. */
-#define GK_COUNTER_ABI_VERSION 0xaf795b71u
+#define GK_COUNTER_ABI_VERSION 0x8b96ef02u
 #define GK_COUNTER_STATE_SLOTS 3
 #define GK_COUNTER_MAX_PARAMS 1
 

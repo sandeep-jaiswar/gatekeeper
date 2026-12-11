@@ -98,7 +98,7 @@ test("adapter: an unfilled skeleton fails with the event that is not implemented
 
 // A spec that exercises every codec path: enum and bool parameters, an int beyond 2^53, negative ints, and
 // names that are keywords in the target languages (class, lambda, from, None).
-const KITCHEN_SINK = `spec: 2
+const KITCHEN_SINK = `spec: 1
 name: kitchen-sink
 enums:
   Color: [RED, GREEN, None]

@@ -1,5 +1,5 @@
 # Sample configuration for the Java generator. Paths are relative to this file.
-spec: counter.ir.json   # the IR v2 JSON from `gatekeeper ir` (the generator reads the IR, not YAML)
+spec: counter.ir.json   # the IR JSON from `gatekeeper ir` (the generator reads the IR, not YAML)
 java:
   package: com.example.counter.gate   # generated package
   model: CounterModel                 # interface name; the generated prefix is Counter

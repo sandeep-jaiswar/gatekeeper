@@ -1,4 +1,4 @@
-// Reference interpreter for spec v2: one step, exactly as docs/plan/09-generic-gate.md defines it.
+// Reference interpreter for the spec: one step, exactly as docs/plan/09-generic-gate.md defines it.
 //   1. each parameter must lie in its declared range, else applied = false (param-range);
 //   2. enabled transitions are those for the event whose `when` holds in the pre-state;
 //   3. none enabled: applied = false (no-transition);

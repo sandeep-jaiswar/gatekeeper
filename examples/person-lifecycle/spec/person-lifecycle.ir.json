@@ -1,7 +1,7 @@
 {
-  "ir": 2,
+  "ir": 1,
   "spec": "person-lifecycle",
-  "abiVersion": 162941095,
+  "abiVersion": 696518061,
   "enums": [
     {
       "name": "State",

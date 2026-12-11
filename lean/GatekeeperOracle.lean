@@ -12,7 +12,7 @@ import Gatekeeper.Counter.Model
 namespace Gatekeeper.Counter.Oracle
 open Gatekeeper.Counter
 
-def abiVersion : Nat := 2943966065
+def abiVersion : Nat := 2341924610
 
 def inRange (lo hi x : Int) : Bool := decide (lo ≤ x) && decide (x ≤ hi)
 
