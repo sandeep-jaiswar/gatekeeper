@@ -21,6 +21,7 @@ spec.yaml ──▶ proved in Lean ──▶ the oracle ──judges──▶ yo
 | understand what problem this solves | [[Why Gatekeeper|Why-Gatekeeper]] |
 | decide whether it fits my system | [[When to Use It|When-to-Use-It]] |
 | see how the pieces fit together | [[How It Works|How-It-Works]] |
+| install it | [[Installation]] |
 | try it in 15 minutes | [[Getting Started|Getting-Started]] |
 | write a spec for my own logic | [[Writing Specs|Writing-Specs]] |
 | connect my code (Java, Python, Node, Go, REST) | [[Connecting Your Code|Connecting-Your-Code]] |

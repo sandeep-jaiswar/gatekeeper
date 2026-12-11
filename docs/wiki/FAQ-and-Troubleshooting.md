@@ -2,6 +2,15 @@
 
 ## Questions
 
+**Is Gatekeeper free? Can we use it at work?**
+Yes. Gatekeeper is open source under the Apache License 2.0: you can use it, change it and ship it inside
+commercial products, at no cost. The license includes a patent grant. There is no paid edition. If your team
+gets value from it, you can support the project through GitHub Sponsors.
+
+**How do I install it?**
+One script for Linux, macOS and Windows installs Lean and the `gatekeeper` command; `gatekeeper doctor`
+checks the result. See [[Installation]].
+
 **Do I need to know Lean?**
 No. You write YAML. Gatekeeper generates the Lean model and proofs and runs Lean for you. Lean only becomes
 visible when a proof fails, and then Gatekeeper names the transition and the rule involved. See
@@ -50,6 +59,7 @@ page, the first time.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| anything to do with the installation | a missing or outdated tool | run `gatekeeper doctor`; it names the missing tool and how to install it. See [Installation](Installation#troubleshooting) |
 | `lake not found on PATH` | elan is not installed, or not on PATH | install elan; restart the shell, or add `~/.elan/bin` to PATH |
 | `error: no default toolchain configured` | an old Lean project without a `lean-toolchain` file | rerun `gatekeeper lean`, which writes it; or `elan default leanprover/lean4:v4.36.0` |
 | `not valid YAML: Block collections are not allowed within flow collections` | an unquoted `? :` expression inside `{ ... }` | quote the expression |
@@ -71,5 +81,5 @@ page, the first time.
 
 ## Getting help
 
-Open an issue on the Gatekeeper repository with the spec (or a reduced version), the command you ran, and the
-full output. Counterexample traces from `--save-counterexamples` are the most useful attachment.
+Open an issue on the Gatekeeper repository with the output of `gatekeeper doctor`, the spec (or a reduced
+version), the command you ran, and the full output. Counterexample traces from `--save-counterexamples` are the most useful attachment.

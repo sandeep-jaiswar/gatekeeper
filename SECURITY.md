@@ -1,21 +1,31 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+| Version | Supported |
+| ------- | --------- |
+| 1.x     | yes       |
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Security fixes are made on `main` and released as a new 1.x version.
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please **do not** open a public issue for a security problem.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Report it privately through GitHub: open the repository's **Security** tab and choose **Report a
+vulnerability**. Include what you found, how to reproduce it, and the output of `gatekeeper doctor`.
+
+You can expect an acknowledgement within a week. Once the problem is confirmed, a fix is prepared and
+released, and the report is credited in the release notes unless you prefer otherwise.
+
+## Scope
+
+Relevant reports include, for example:
+
+- a spec, IR file or trace file that makes Gatekeeper run commands or write files outside the directories it
+  was given;
+- the HTTP adapter leaking secrets (headers, `${env:...}` values) into output or reports;
+- a way to make a failing proof or a diverging implementation produce a passing result.
+
+Gatekeeper runs the adapter command you give it (`--sut`) and the tools it installs (elan, Lean, npm). Running
+a command you chose is not a vulnerability in Gatekeeper.
