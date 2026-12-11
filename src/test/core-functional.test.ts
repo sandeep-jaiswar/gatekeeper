@@ -4,7 +4,7 @@
 // in lean/), and are skipped otherwise; CI builds it in the Lean job.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,7 +18,7 @@ import {
 } from "../functional.js";
 import { initialState } from "../interpreter.js";
 import { buildIR, irJson } from "../ir.js";
-import { generateLean, LAKEFILE } from "../lean.js";
+import { generateLean, LAKEFILE, LEAN_TOOLCHAIN } from "../lean.js";
 import { InterpreterOracle, LeanOracle, Oracle, oracleExePath } from "../oracle.js";
 import { loadSpec, Spec } from "../spec.js";
 import { ProcessSut } from "../sut.js";
@@ -65,6 +65,12 @@ test("lean: the generator emits the oracle executable and a lakefile that builds
   assert.doesNotMatch(oracle!, /\b(sorry|admit)\b/);
   assert.equal(out.files.get("lean/lakefile.toml"), LAKEFILE);
   assert.match(LAKEFILE, /\[\[lean_exe\]\]\nname = "gk_oracle"\nroot = "GatekeeperOracle"/);
+});
+
+test("lean: the toolchain written to fresh projects is the one the repository's proofs are built with", () => {
+  for (const dir of ["lean", "examples/order-lifecycle/lean", "examples/person-lifecycle/lean"]) {
+    assert.equal(readFileSync(join(repo, dir, "lean-toolchain"), "utf8").trim(), LEAN_TOOLCHAIN, dir);
+  }
 });
 
 test("functional: the correct counter passes every generated case with full transition coverage", async () => {

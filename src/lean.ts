@@ -705,6 +705,10 @@ ${fields.map((f, i) => `  out[${i + 1}] = (int64_t)${prefix}_next_${raw(f.name)}
 
 // The Lake package file. The library holds the model and its proofs (the default target, the proof step);
 // the executable `gk_oracle` is the proved model answering step queries for `gatekeeper test`.
+// The Lean release gatekeeper's generated proofs are tested with. Written to <out>/lean-toolchain when the
+// project has none (a fresh project); an existing file is kept, so a team can move to another release.
+export const LEAN_TOOLCHAIN = "leanprover/lean4:v4.36.0";
+
 export const LAKEFILE = `name = "gatekeeper"
 defaultTargets = ["Gatekeeper"]
 
@@ -915,6 +919,11 @@ export function runLeanCommand(args: string[]): number {
     const target = join(roots[rootName], ...rest);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, text, "utf8");
+  }
+  const toolchain = join(roots.lean, "lean-toolchain");
+  if (!existsSync(toolchain)) {
+    writeFileSync(toolchain, LEAN_TOOLCHAIN + "\n", "utf8");
+    process.stdout.write(`wrote ${toolchain} (${LEAN_TOOLCHAIN})\n`);
   }
   process.stdout.write(`wrote ${result.files.size} files for ${result.cPrefix}\n`);
 
