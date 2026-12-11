@@ -26,7 +26,7 @@ The same pages are published to the [project wiki](https://github.com/sandeep-ja
 ## Status
 
 - **Core (spec v2)**: validator, typed expressions, reference interpreter, bounded checker, trace
-  format v2, IR v2, `report` (JUnit and JSON transition coverage). 75 unit tests.
+  format v2, IR v2, `report` (JUnit and JSON transition coverage). `npm test` runs the unit and end-to-end tests.
 - **Lean**: generic model and proofs generated from IR v2. Obligations are discharged by `lake build`;
   a failing obligation prints its goal and exits 3.
 - **Native**: generic C ABI (`<prefix>_init`, `<prefix>_abi_version`, `<prefix>_step`) built as a shared
@@ -103,9 +103,34 @@ spec, 8 transition coverage below `--min-coverage`.
 
 ## Known limits
 
-- The bounded checker is exhaustive only where the parameter domains are small. Otherwise it samples
-  and says so; the Lean proof is the guarantee for all states.
-- The example traces cover every transition of their spec (the report gates on 100%). Coverage of a
-  team's own traces is that team's responsibility; the report measures it.
-- The Java Maven plugin was verified with javac and the sample's own build script; the Maven path is
-  exercised for the first time by CI.
+What a spec can express:
+
+- Fields are bounded ints, bools and enums. There are no strings, decimals, lists, maps or nested
+  objects; model the facts the rules use instead (a count, a total in cents, a flag). See
+  [Writing Specs](docs/wiki/Writing-Specs.md#modelling-patterns).
+- A spec is one sequential, deterministic state machine. Concurrency and races between machines are out
+  of scope; time and randomness must come in as event parameters.
+- Invariants are about the current state only. There are no temporal properties ("eventually",
+  "never twice"); record the history you need in a field.
+
+What the guarantees cover:
+
+- The Lean proofs are about the **spec**: every reachable state keeps the invariants and bounds, and
+  equal-priority transitions never overlap. Implementations are **tested** against the proved model,
+  not proved. A pass means the code agreed with the model on every scenario that ran (one witness per
+  transition, seeded random walks, and the team's traces), so the campaign size (`--count`, `--length`,
+  traces) sets how strong it is.
+- The bounded checker (`check`) is exhaustive only where the parameter domains are small. Otherwise it
+  samples and says so; the Lean proof is the guarantee for all states.
+- An invariant can hold in every reachable state and still fail its proof, if it does not imply itself
+  after every step on its own. The fix is to state the supporting invariant; see
+  [Writing Specs](docs/wiki/Writing-Specs.md#invariants-that-prove-the-inductive-step).
+
+Tooling:
+
+- The generated Lean projects pin `leanprover/lean4:v4.36.0` (`gatekeeper lean` writes `lean-toolchain`
+  when a project has none). Proving needs elan; the first build downloads the toolchain.
+- Adapters are generated for Node, Python and Go, and the Java binding has its own. Other languages
+  implement the JSON-lines protocol by hand ([Test Protocol](docs/wiki/Test-Protocol.md)).
+- CI runs the Maven plugin on the Java sample, and builds the Go adapter example. The Gradle plugin is
+  not exercised by CI.
