@@ -1,0 +1,55 @@
+name: wiki
+
+# Publishes docs/wiki/ to the repository's GitHub wiki. docs/wiki/ is the source of truth: the wiki is
+# mirrored from it on every push to main that touches it, so pages edited in the wiki's web editor are
+# overwritten (and pages deleted here are deleted there). Edit the pages in a pull request instead.
+#
+# One-time setup: GitHub creates the wiki's git repository only when its first page is saved in the web UI
+# (Wiki tab -> "Create the first page" -> Save). Until then this job fails with a message saying so.
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: clone the wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git" wiki; then
+            echo "::error::Could not clone ${REPO}.wiki.git. Enable the wiki in the repository settings and save its first page once in the web UI, then rerun this workflow."
+            exit 1
+          fi
+
+      - name: mirror docs/wiki into the wiki
+        run: rsync -a --delete --exclude .git docs/wiki/ wiki/
+
+      - name: commit and push
+        working-directory: wiki
+        env:
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "wiki is already up to date"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Sync from ${REPO}@${SHA::7} (docs/wiki)"
+          git push origin HEAD

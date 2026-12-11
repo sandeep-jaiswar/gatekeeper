@@ -16,6 +16,13 @@ A conformance gate for stateful logic. Describe a state machine once, in a domai
 No domain vocabulary is built in. The design and the frozen contract are in
 [docs/plan/09-generic-gate.md](docs/plan/09-generic-gate.md).
 
+**New here? Read the user guide in [docs/wiki](docs/wiki/Home.md).** It covers why and when to use
+Gatekeeper, a 15-minute [getting started](docs/wiki/Getting-Started.md) tutorial,
+[writing specs](docs/wiki/Writing-Specs.md), [connecting your code](docs/wiki/Connecting-Your-Code.md),
+[reading results](docs/wiki/Reading-Results.md) and [CI integration](docs/wiki/CI-Integration.md).
+The same pages are published to the [project wiki](https://github.com/sandeep-jaiswar/gatekeeper/wiki) by
+`.github/workflows/wiki.yml` on every push to main; edit them here, not in the wiki editor.
+
 ## Status
 
 - **Core (spec v2)**: validator, typed expressions, reference interpreter, bounded checker, trace
