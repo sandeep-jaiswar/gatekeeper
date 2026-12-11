@@ -6,6 +6,7 @@
 - [[How It Works|How-It-Works]]
 
 **Use**
+- [[Installation]]
 - [[Getting Started|Getting-Started]]
 - [[Writing Specs|Writing-Specs]]
 - [[Connecting Your Code|Connecting-Your-Code]]

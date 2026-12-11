@@ -5,39 +5,32 @@ implementation, and watch Gatekeeper find and shrink a real bug.
 
 ## 1. Install
 
-You need:
-
-| Tool | Version | Why |
-|---|---|---|
-| Node.js | 20 or later | runs the `gatekeeper` command |
-| elan (Lean toolchain manager) | any | installs the pinned Lean release on first use |
-| Git | any | to get Gatekeeper |
-| Your language | e.g. Python 3.9+, Java 21, Go 1.21+ | to run your code |
-
-Install elan:
+You need Node.js 20 or later, git, and your own language's runtime (for this guide, Python 3.9+). Then run
+the installer, which adds the Lean toolchain and the `gatekeeper` command:
 
 ```bash
 # Linux and macOS
-curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-# Windows: download and run elan-init.ps1 from https://github.com/leanprover/elan (see its README)
+curl -sSfL https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/scripts/install.sh | sh
 ```
 
-Install Gatekeeper and put `gatekeeper` on your PATH:
-
-```bash
-git clone https://github.com/sandeep-jaiswar/gatekeeper.git
-cd gatekeeper
-npm ci
-npm run build
-npm link          # makes the `gatekeeper` command available; or use: node /path/to/gatekeeper/dist/cli.js
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/scripts/install.ps1 | iex
 ```
 
-Check it works:
+Open a new terminal and check that everything is in place:
 
-```bash
-gatekeeper validate spec/counter.yaml
-# ok: counter (3 fields, 2 events, 3 transitions, 1 invariants)
+```text
+$ gatekeeper doctor
+...
+ready: every required tool is installed
 ```
+
+[[Installation]] explains the options (pinning a release, an internal mirror, proxies) and how to install by
+hand.
+
+> **Shortcut.** `gatekeeper init my-project` writes a complete starter spec with the commands to prove it.
+> This guide writes a different spec step by step, so you see each part.
 
 ## 2. Write a spec
 

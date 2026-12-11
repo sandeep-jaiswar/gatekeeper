@@ -169,6 +169,52 @@ jobs:
               --traces $d/spec/traces --count 500 --length 30
           done
 
+  install:
+    # The onboarding path a new user takes (docs/wiki/Installation.md), on every supported OS: the install script
+    # (elan, Lean, the gatekeeper command), doctor, init, and proving the starter spec. The script installs from
+    # this checkout through a local branch, so the job tests the commit under review.
+    name: install and first project (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: a local branch for the script to clone
+        shell: bash
+        run: git branch ci-install HEAD
+      - name: run scripts/install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          GATEKEEPER_REPO="file://$GITHUB_WORKSPACE" GATEKEEPER_REF=ci-install sh scripts/install.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: run scripts/install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:GATEKEEPER_REPO = "file:///" + ($env:GITHUB_WORKSPACE -replace '\\', '/')
+          $env:GATEKEEPER_REF = 'ci-install'
+          ./scripts/install.ps1
+          Join-Path $env:USERPROFILE '.elan\bin' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: doctor, init, check and prove the starter spec, generate an adapter
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          gatekeeper --version
+          gatekeeper doctor
+          gatekeeper init demo
+          cd demo
+          gatekeeper validate gatekeeper/ticket.yaml
+          gatekeeper check gatekeeper/ticket.yaml
+          gatekeeper ir gatekeeper/ticket.yaml --out gatekeeper/ticket.ir.json
+          gatekeeper lean gatekeeper/ticket.ir.json --out gatekeeper/lean --native gatekeeper/native
+          gatekeeper adapter gatekeeper/ticket.yaml --lang node --out gatekeeper/adapter
+
   native:
     name: native libraries and trace replay through the C ABI
     runs-on: ubuntu-latest

@@ -1,5 +1,7 @@
 # gatekeeper
 
+**Free and open source (Apache-2.0) · version 1.0.0 · Linux, macOS, Windows**
+
 A conformance gate for stateful logic. Describe a state machine once, in a domain-neutral spec
 (typed fields, enum states, events with typed parameters, guarded transitions, invariants). The gate:
 
@@ -22,6 +24,28 @@ Gatekeeper, a 15-minute [getting started](docs/wiki/Getting-Started.md) tutorial
 [reading results](docs/wiki/Reading-Results.md) and [CI integration](docs/wiki/CI-Integration.md).
 The same pages are published to the [project wiki](https://github.com/sandeep-jaiswar/gatekeeper/wiki) by
 `.github/workflows/wiki.yml` on every push to main; edit them here, not in the wiki editor.
+
+## Install
+
+```sh
+# Linux and macOS
+curl -sSfL https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/scripts/install.ps1 | iex
+```
+
+The script needs Node.js 20+ and git. It installs elan with the pinned Lean release and the `gatekeeper`
+command, then runs `gatekeeper doctor`. Then:
+
+```sh
+gatekeeper init my-project      # a starter spec, and the commands that prove and test it
+```
+
+Pinning a release, internal mirrors, proxies and a manual install are covered in
+[Installation](docs/wiki/Installation.md).
 
 ## Status
 
@@ -48,7 +72,9 @@ The same pages are published to the [project wiki](https://github.com/sandeep-ja
   (order and person TypeScript and C# bindings, the Java order samples, the person service). They target the
   v1 spec format and will be ported with their phases. The generators in `src/adapters/` are the v1 code.
 
-## Quick start
+## Working from a clone
+
+For contributing, or to run the examples in this repository (see [CONTRIBUTING.md](CONTRIBUTING.md)):
 
 ```
 npm ci
@@ -134,3 +160,12 @@ Tooling:
   implement the JSON-lines protocol by hand ([Test Protocol](docs/wiki/Test-Protocol.md)).
 - CI runs the Maven plugin on the Java sample, and builds the Go adapter example. The Gradle plugin is
   not exercised by CI.
+
+## License and support
+
+Gatekeeper is free and open source under the [Apache License 2.0](LICENSE): use it, change it and ship it in
+commercial products at no cost. There is no paid edition. If it helps your team, you can support its
+maintenance through [GitHub Sponsors](https://github.com/sponsors/sandeep-jaiswar).
+
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as
+described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

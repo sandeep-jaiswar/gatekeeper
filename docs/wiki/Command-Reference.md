@@ -6,6 +6,9 @@ All commands take the spec file first. See [[Reading Results|Reading-Results]] f
 
 | Command | What it does |
 |---|---|
+| `gatekeeper init [dir]` | writes a starter spec to `<dir>/gatekeeper/ticket.yaml` and prints the next commands; never overwrites a file |
+| `gatekeeper doctor` | checks Node.js, elan and the pinned Lean release (required) and Python, Go, Java, Maven (optional); exit 7 when a required tool is missing |
+| `gatekeeper --version` | prints the Gatekeeper version |
 | `gatekeeper validate <spec.yaml>` | parses and type-checks the spec |
 | `gatekeeper check <spec.yaml> [--depth N]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path |
 | `gatekeeper ir <spec.yaml> [--out <file.json>]` | writes the IR that the generators read |

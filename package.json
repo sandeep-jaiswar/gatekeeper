@@ -1,12 +1,41 @@
 {
   "name": "gatekeeper",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Verification gate for stateful business logic: spec to Lean proofs and native bindings.",
+  "license": "Apache-2.0",
+  "author": "Sandeep Jaiswar",
+  "homepage": "https://github.com/sandeep-jaiswar/gatekeeper/wiki",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sandeep-jaiswar/gatekeeper.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sandeep-jaiswar/gatekeeper/issues"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/sandeep-jaiswar"
+  },
+  "keywords": [
+    "lean",
+    "formal-verification",
+    "model-based-testing",
+    "conformance-testing",
+    "state-machine",
+    "property-based-testing"
+  ],
   "type": "module",
   "private": true,
   "bin": {
     "gatekeeper": "dist/cli.js"
   },
+  "files": [
+    "dist",
+    "!dist/test",
+    "adapters/runtime",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test dist/test/core*.test.js",

@@ -14,6 +14,7 @@ page explains each outcome and what to do about it.
 | **4** | usage error: a missing flag, file or tool, or an invalid HTTP mapping | whoever runs it | all |
 | **5** | your code diverged from the model, or a trace contradicts the model | developer (or trace author) | `test`, `replay`, `report` |
 | **6** | the oracle was built from a different version of the spec | tooling: regenerate | `test` |
+| **7** | a required tool (Node.js, elan, Lean) is missing | whoever set up the machine | `doctor` |
 | **8** | transition coverage is below `--min-coverage` | test author | `test`, `report` |
 
 ## A passing run

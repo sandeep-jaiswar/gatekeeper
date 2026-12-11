@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { printDoctor, runDoctor } from "./doctor.js";
+import { init } from "./init.js";
 import { build } from "./build.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
@@ -23,10 +26,20 @@ const ORACLE_FAILED = 3;
 const USAGE = 4;
 const DIVERGES = 5;
 const ABI_MISMATCH = 6;
+const ENV_MISSING = 7;
 const COVERAGE_LOW = 8;
 
-function usage(): never {
-  console.error(`usage:
+// The version in package.json, which sits one directory above dist/cli.js.
+function version(): string {
+  const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+  return (JSON.parse(readFileSync(pkg, "utf8")) as { version: string }).version;
+}
+
+function usage(code = USAGE): never {
+  (code === 0 ? console.log : console.error)(`usage:
+  gatekeeper init     [dir]                       write a starter spec to <dir>/gatekeeper/ticket.yaml
+  gatekeeper doctor                               check that Node, elan and Lean are installed
+  gatekeeper --version
   gatekeeper validate <spec.yaml>
   gatekeeper check    <spec.yaml> [--depth N]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
@@ -41,7 +54,7 @@ function usage(): never {
   gatekeeper verify   <spec.yaml> [--depth N]
   gatekeeper lean     <ir.json> --out lean --native native
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
-  process.exit(USAGE);
+  process.exit(code);
 }
 
 function flag(args: string[], name: string, fallback?: string): string | undefined {
@@ -250,6 +263,17 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
 }
 
 function main(argv: string[]): number | Promise<number> {
+  if (argv[0] === "--version" || argv[0] === "-v" || argv[0] === "version") {
+    console.log(version());
+    return OK;
+  }
+  if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") usage(OK);
+  if (argv[0] === "doctor") return printDoctor(runDoctor(), version()) ? OK : ENV_MISSING;
+  if (argv[0] === "init") {
+    const r = init(argv[1] ?? ".");
+    for (const l of r.lines) (r.code === OK ? console.log : console.error)(l);
+    return r.code;
+  }
   if (argv[0] === "lean") {
     // Reads IR JSON (not YAML); the lean owner implements the command and its exit codes.
     return runLeanCommand(argv.slice(1));
