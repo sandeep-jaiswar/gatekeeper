@@ -1,4 +1,4 @@
-// Bounded breadth-first checker over the v2 model. Explores states reachable within `depth` events,
+// Bounded breadth-first checker over the model. Explores states reachable within `depth` events,
 // checks every invariant in every reached state, and keeps the shortest counterexample (BFS order).
 //
 // Parameter values per event are enumerated EXHAUSTIVELY when the product of their domains is at

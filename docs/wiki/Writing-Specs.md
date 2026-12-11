@@ -6,7 +6,7 @@ language, the modelling patterns that work well, and the mistakes to avoid.
 ## The shape of a spec
 
 ```yaml
-spec: 2                          # format version; always 2
+spec: 1                          # format version; always 1
 name: expense-approval           # used in messages and generated file names
 description: optional free text
 

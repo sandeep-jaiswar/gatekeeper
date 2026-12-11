@@ -1,1 +1,1 @@
-{"trace":"reactivate-while-active-is-rejected-and-state-unchanged","format":2,"init":{"status":"ACTIVE"},"steps":[{"event":"Reactivate","params":{},"expect":{"applied":false,"state":{"status":"ACTIVE"}}}]}
+{"trace":"reactivate-while-active-is-rejected-and-state-unchanged","format":1,"init":{"status":"ACTIVE"},"steps":[{"event":"Reactivate","params":{},"expect":{"applied":false,"state":{"status":"ACTIVE"}}}]}

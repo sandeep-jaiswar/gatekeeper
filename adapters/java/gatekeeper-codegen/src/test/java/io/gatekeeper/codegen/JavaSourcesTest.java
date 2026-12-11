@@ -65,7 +65,7 @@ class JavaSourcesTest {
         writeSources();
         String bridge = generated("CounterBridge.java");
         assertTrue(bridge.contains("final class CounterBridge {"));
-        assertTrue(bridge.contains("static final long ABI_VERSION = 2943966065L;"));
+        assertTrue(bridge.contains("static final long ABI_VERSION = 2341924610L;"));
         assertTrue(bridge.contains("if (abi != ABI_VERSION) {"));
         assertTrue(bridge.contains("private static native int nativeStep(long[] state, int event, long[] params, long[] out);"));
         assertTrue(bridge.contains("if (params[i] < PARAM_MIN[index][i] || params[i] > PARAM_MAX[index][i])"));
@@ -114,7 +114,7 @@ class JavaSourcesTest {
 
     @Test
     void unsupportedIrVersionIsRejected() {
-        assertThrows(IOException.class, () -> CounterFixture.irWithVersion(1));
+        assertThrows(IOException.class, () -> CounterFixture.irWithVersion(2));
     }
 
     @Test

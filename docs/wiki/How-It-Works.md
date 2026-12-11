@@ -119,7 +119,7 @@ a minimum (`--min-coverage`, default 100%).
 | **SUT** | system under test: your implementation |
 | **Adapter** | the thin layer that lets Gatekeeper drive your SUT |
 | **Applied / rejected** | whether an event changed the state (a transition fired) or was refused |
-| **Trace** | a recorded scenario with its expected results (trace format v2, JSON Lines) |
+| **Trace** | a recorded scenario with its expected results (trace format 1, JSON Lines) |
 | **Witness** | a shortest scenario that fires a given transition |
 | **Counterexample** | the shortest scenario on which your code and the oracle differ |
 | **Transition coverage** | the share of the spec's transitions the test scenarios fired |

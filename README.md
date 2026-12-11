@@ -49,9 +49,9 @@ Pinning a release, internal mirrors, proxies and a manual install are covered in
 
 ## Status
 
-- **Core (spec v2)**: validator, typed expressions, reference interpreter, bounded checker, trace
-  format v2, IR v2, `report` (JUnit and JSON transition coverage). `npm test` runs the unit and end-to-end tests.
-- **Lean**: generic model and proofs generated from IR v2. Obligations are discharged by `lake build`;
+- **Core (spec format 1)**: validator, typed expressions, reference interpreter, bounded checker, trace
+  format, IR, `report` (JUnit and JSON transition coverage). `npm test` runs the unit and end-to-end tests.
+- **Lean**: generic model and proofs generated from the IR. Obligations are discharged by `lake build`;
   a failing obligation prints its goal and exits 3.
 - **Native**: generic C ABI (`<prefix>_init`, `<prefix>_abi_version`, `<prefix>_step`) built as a shared
   library. The example specs' traces replay through it with `tools/native_replay.py`.
@@ -67,10 +67,8 @@ Pinning a release, internal mirrors, proxies and a manual install are covered in
   implementation runs under `gatekeeper test` as it is.
 - **Java 21**: generator, JNI bridge, JUnit conformance test, Maven and Gradle plugins. Sample:
   `examples/java-counter` (its negative fixture must fail).
-- **Not yet**: Windows and macOS native builds in CI, the TypeScript and C# bindings (next phases).
-- **Legacy (v1, not built by CI)**: the domain bindings and samples moved to `examples/legacy-v1/`
-  (order and person TypeScript and C# bindings, the Java order samples, the person service). They target the
-  v1 spec format and will be ported with their phases. The generators in `src/adapters/` are the v1 code.
+- **Not yet**: Windows and macOS native (C library) builds in CI. Node, Python and Go code is tested through
+  generated `gatekeeper test` adapters rather than native bindings.
 
 ## Working from a clone
 
@@ -111,7 +109,7 @@ spec, 8 transition coverage below `--min-coverage`.
   must be rejected).
 - `examples/java-counter/` — the Java 21 sample with its trace set and a negative fixture.
 - `examples/order-lifecycle/`, `examples/person-lifecycle/` — domain examples: spec, IR, traces, and their
-  own Lean project and native output (`spec/v1/` keeps the v1 originals of order-lifecycle).
+  own Lean project and native output.
 - `src/` — TypeScript core: spec loader and validator, expressions, interpreter, checker, traces, IR,
   report, the Lean generator (`lean.ts`), functional testing (`functional.ts`, `oracle.ts`, `sut.ts`), the adapter
   generator (`adaptergen.ts`) and the HTTP adapter (`httpsut.ts`).

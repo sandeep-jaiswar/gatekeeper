@@ -1,5 +1,8 @@
 # 06 — C# binding (priority 3)
 
+> **Historical.** This binding targeted the pre-release draft format and was removed before 1.0.0. Code in
+> this language is tested through `gatekeeper test` adapters instead ([11-adapters.md](11-adapters.md)).
+
 ## Target users
 
 .NET services (ASP.NET Core, worker services) with stateful domain logic, including

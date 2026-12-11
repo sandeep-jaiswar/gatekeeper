@@ -11,6 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/adapters/**", "src/test/csharp.test.ts", "src/test/typescript.test.ts"]
+  "include": ["src/**/*.ts"]
 }

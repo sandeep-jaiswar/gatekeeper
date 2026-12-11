@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The spec IR v2 written by {@code gatekeeper ir} (JSON). This is the only spec input the Java side reads.
+ * The spec IR (version 1) written by {@code gatekeeper ir} (JSON). This is the only spec input the Java side reads.
  * Transitions and invariants are not needed to generate the binding, so they are not loaded.
  */
 public record Ir(
@@ -41,7 +41,7 @@ public record Ir(
     public record Event(String name, int index, List<Param> params) {}
 
     /** The only IR version this generator reads. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 1;
 
     private static final ObjectMapper JSON = new ObjectMapper();
 

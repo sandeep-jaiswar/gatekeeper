@@ -1,4 +1,4 @@
-// Core: the example specs, interpreter semantics, and the migrated regression traces.
+// Core: the example specs, interpreter semantics, and the regression traces.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ function run(s: State, event: string, params: Params = {}): { applied: boolean; 
   return r.applied ? { applied: true, next: r.next } : { applied: false, next: r.next, reason: r.reason };
 }
 
-test("both migrated example specs load and validate", () => {
+test("both example specs load and validate", () => {
   assert.equal(orderSpec().transitions.length, 5);
   assert.equal(loadSpec(personPath).transitions.length, 3);
 });
@@ -60,7 +60,7 @@ test("interpreter: an event with no enabled transition is no-transition", () => 
 });
 
 const swapSpec = specFromDocument("swap.yaml", parseYaml(`
-spec: 2
+spec: 1
 name: swap
 fields:
   a: { type: int, min: 0, max: 9, initial: 1 }
@@ -80,7 +80,7 @@ test("interpreter: set right-hand sides read the pre-state and are simultaneous"
 });
 
 const priSpec = specFromDocument("priority.yaml", parseYaml(`
-spec: 2
+spec: 1
 name: priority
 fields:
   x: { type: int, min: 0, max: 9, initial: 0 }
@@ -104,7 +104,7 @@ test("interpreter: the lowest priority among enabled transitions wins", () => {
 });
 
 const boundsSpec = specFromDocument("bounds.yaml", parseYaml(`
-spec: 2
+spec: 1
 name: bounds
 fields:
   x: { type: int, min: 0, max: 5, initial: 0 }
@@ -124,7 +124,7 @@ test("interpreter: a result outside the bounds throws a bounds spec error, it do
   );
 });
 
-test("regression: every migrated trace in examples/*/spec/traces replays", () => {
+test("regression: every trace in examples/*/spec/traces replays", () => {
   const cases: [string, string][] = [
     [orderPath, join(orderDir, "traces")],
     [personPath, join(personDir, "traces")],

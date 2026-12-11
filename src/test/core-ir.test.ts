@@ -1,4 +1,4 @@
-// IR v2: deterministic bytes, the contract's shape, and an abiVersion that tracks behaviour.
+// IR: deterministic bytes, the contract's shape, and an abiVersion that tracks behaviour.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -25,7 +25,7 @@ test("two emits of the same spec are byte-identical", () => {
 
 test("the document has the contract's top-level shape and derived names", () => {
   const ir = buildIR(spec);
-  assert.equal(ir.ir, 2);
+  assert.equal(ir.ir, 1);
   assert.equal(ir.spec, "order-lifecycle");
   assert.equal(ir.cPrefix, "gk_order_lifecycle");
   assert.equal(ir.cStateSlots, 3);
@@ -97,8 +97,8 @@ test("abiVersion changes when an assignment changes", () => {
   assert.notEqual(changed, base);
 });
 
-test("the emitted file on disk parses as IR v2", () => {
+test("the emitted file on disk parses as IR version 1", () => {
   const onDisk = JSON.parse(readFileSync(join(orderDir, "order-lifecycle.ir.json"), "utf8"));
-  assert.equal(onDisk.ir, 2);
+  assert.equal(onDisk.ir, 1);
   assert.equal(typeof onDisk.abiVersion, "number");
 });

@@ -1,5 +1,4 @@
-# Spec v2, migrated from person-lifecycle.yaml (v1 original kept under spec/v1/).
-spec: 2
+spec: 1
 name: person-lifecycle
 description: "Lifecycle of a person record: active, suspended, or archived (terminal)."
 enums:

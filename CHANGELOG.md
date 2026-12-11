@@ -1,14 +1,14 @@
 # Changelog
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org): within 1.x,
-the spec format (`spec: 2`), the test protocol, the exit codes and the JSON report fields only gain
+the spec format (`spec: 1`), the IR (`"ir": 1`), the trace format (`"format": 1`), the test protocol, the exit codes and the JSON report fields only gain
 additions; anything that would break an existing spec, adapter or CI job waits for 2.0.
 
 ## 1.0.0 (unreleased)
 
 The first release.
 
-- **Specs:** YAML spec format 2 with bounded ints, bools and enums, events with parameters, guarded
+- **Specs:** YAML spec format 1 with bounded ints, bools and enums, events with parameters, guarded
   transitions with priorities, invariants and bounds. `validate` reports each problem with a rule id.
 - **Checking and proving:** `check` (bounded exhaustive or sampled state search), `ir`, and `lean`, which
   generates a Lean 4 model and proves that the initial state satisfies the invariants, that every transition

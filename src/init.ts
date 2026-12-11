@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 export const STARTER_SPEC = `# A starter spec written by \`gatekeeper init\`. Rename it and replace the model with your own.
 # Format: https://github.com/sandeep-jaiswar/gatekeeper/wiki/Writing-Specs
-spec: 2
+spec: 1
 name: ticket
 description: A support ticket that is assigned, resolved, reopened at most three times, and closed.
 

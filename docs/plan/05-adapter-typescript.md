@@ -1,5 +1,8 @@
 # 05 — TypeScript binding (priority 2)
 
+> **Historical.** This binding targeted the pre-release draft format and was removed before 1.0.0. Code in
+> this language is tested through `gatekeeper test` adapters instead ([11-adapters.md](11-adapters.md)).
+
 ## Target users
 
 Node.js services with stateful logic in TypeScript: BFF services, order-handling APIs, and

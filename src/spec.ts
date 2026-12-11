@@ -1,4 +1,4 @@
-// Spec v2 loader and validator. See docs/plan/09-generic-gate.md ("Spec v2").
+// Spec loader and validator (spec format 1). See docs/plan/09-generic-gate.md.
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import { Expr, ExprError, TypeEnv, Value, ediv, parseExpr, typecheck, literalsIn } from "./expr.js";
@@ -120,8 +120,8 @@ export function specFromDocument(file: string, raw: unknown): Spec {
   };
 
   const doc = obj(raw, "document");
-  if (doc.spec !== 2) {
-    fail("spec-version", `spec must be 2, found ${JSON.stringify(doc.spec)} (v1 specs must be migrated)`);
+  if (doc.spec !== 1) {
+    fail("spec-version", `spec must be 1, found ${JSON.stringify(doc.spec)}`);
   }
   keys(doc, TOP_KEYS, "spec");
   if (typeof doc.name !== "string" || !SPEC_NAME.test(doc.name)) {

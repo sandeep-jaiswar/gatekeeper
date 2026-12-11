@@ -459,7 +459,7 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
   );
 }
 
-// Minimal counterexamples as trace v2 lines: correct behaviour per the proved model, ready to commit as
+// Minimal counterexamples as trace lines: correct behaviour per the proved model, ready to commit as
 // regression traces for `gatekeeper report`, `gatekeeper test --traces` and the generated JUnit tests.
 export function counterexampleTraces(spec: Spec, r: FunctionalResult): string {
   return r.cases

@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* ABI version: the IR abiVersion. Bindings compare it with the value they were generated from. */
-#define GK_PERSON_LIFECYCLE_ABI_VERSION 0x09b648a7u
+#define GK_PERSON_LIFECYCLE_ABI_VERSION 0x298405adu
 #define GK_PERSON_LIFECYCLE_STATE_SLOTS 1
 #define GK_PERSON_LIFECYCLE_MAX_PARAMS 0
 

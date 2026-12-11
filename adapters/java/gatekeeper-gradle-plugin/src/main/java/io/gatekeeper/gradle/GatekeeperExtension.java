@@ -15,7 +15,7 @@ public abstract class GatekeeperExtension {
         getPlatform().convention(Platforms.current());
     }
 
-    /** The spec IR v2 JSON, produced by {@code gatekeeper ir <spec> --out <file>}. Required. */
+    /** The spec IR JSON, produced by {@code gatekeeper ir <spec> --out <file>}. Required. */
     public abstract RegularFileProperty getIr();
 
     /** Package for the generated API. */

@@ -1,5 +1,4 @@
-# Spec v2, migrated from order-lifecycle.yaml (v1 original kept under spec/v1/).
-spec: 2
+spec: 1
 name: order-lifecycle
 description: Lifecycle of a client order from submission to terminal state.
 enums:

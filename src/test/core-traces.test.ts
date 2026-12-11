@@ -9,13 +9,13 @@ import { orderDir, orderSpec } from "./core-fixtures.js";
 const spec = orderSpec();
 const sample = readFileSync(join(orderDir, "traces", "partial-then-complete.jsonl"), "utf8").trim();
 
-test("round trip: decode then encode reproduces the migrated line exactly", () => {
+test("round trip: decode then encode reproduces the committed line exactly", () => {
   assert.equal(encodeTrace(spec, decodeTrace(spec, sample)), sample);
 });
 
-test("the trace format is version 2 with decimal-string ints and JSON bools", () => {
+test("the trace format is version 1 with decimal-string ints and JSON bools", () => {
   const doc = JSON.parse(sample);
-  assert.equal(doc.format, 2);
+  assert.equal(doc.format, 1);
   assert.equal(typeof doc.init.filledQty, "string");
   assert.equal(typeof doc.init.status, "string");
   const bools = JSON.parse(encodeTrace(spec, { trace: "b", init: { status: "DRAFT", filledQty: 0n, orderQty: 0n }, steps: [] }));
@@ -39,7 +39,7 @@ test("the reader rejects an unknown event, parameter or state name", () => {
 });
 
 test("the reader rejects a wrong format version and a state value out of bounds", () => {
-  assert.throws(() => decodeTrace(spec, sample.replace('"format":2', '"format":1')), TraceError);
+  assert.throws(() => decodeTrace(spec, sample.replace('"format":1', '"format":2')), TraceError);
   const big = sample.replace('"orderQty":"0"', '"orderQty":"2000000000"');
   assert.throws(() => decodeTrace(spec, big), TraceError);
 });
@@ -55,7 +55,7 @@ test("replay: a result that disagrees with the reference interpreter is a diverg
   assert.match(replayTrace(spec, entry.trace!) ?? "", /applied is true, expected false/);
 });
 
-test("replay: every migrated trace replays against the interpreter", () => {
+test("replay: every committed trace replays against the interpreter", () => {
   for (const f of readdirSync(join(orderDir, "traces"))) {
     for (const entry of readTraceFile(spec, readFileSync(join(orderDir, "traces", f), "utf8"))) {
       assert.equal(replayTrace(spec, entry.trace!), undefined, `${f}:${entry.line}`);

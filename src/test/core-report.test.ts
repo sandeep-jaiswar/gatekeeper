@@ -8,7 +8,7 @@ import { orderDir, orderSpec } from "./core-fixtures.js";
 
 const traces = join(orderDir, "traces");
 
-test("report: the migrated order traces all match and report coverage per transition", () => {
+test("report: the order traces all match and report coverage per transition", () => {
   const r = buildReport(orderSpec(), traces, 0);
   assert.equal(r.failed, 0);
   assert.equal(r.transitionsTotal, orderSpec().transitions.length);

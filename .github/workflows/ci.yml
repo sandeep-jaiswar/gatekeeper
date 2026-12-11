@@ -2,8 +2,6 @@ name: ci
 
 # The conformance gate (docs/plan/09-generic-gate.md). The core, the counter example and the Java sample are
 # domain-neutral. The order and person examples live under examples/ and are checked by the same jobs.
-# The v1 bindings (TypeScript and C# adapters, the multi-platform java-orders sample) are legacy: their files
-# stay in the tree but nothing here builds them.
 
 on:
   push:

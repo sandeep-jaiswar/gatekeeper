@@ -16,14 +16,14 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Generates the Java binding for one spec from its IR v2 JSON: the typed API, the package-private JNI bridge
+ * Generates the Java binding for one spec from its IR JSON: the typed API, the package-private JNI bridge
  * and a native-backed model under {@code javaPackage}, the JNI C file, and, when {@code traces} is set, the
  * conformance test plus the trace files as test resources.
  */
 @Mojo(name = "generate", defaultPhase = LifecyclePhase.GENERATE_SOURCES, threadSafe = true)
 public class GenerateMojo extends AbstractMojo {
 
-    /** The spec IR v2 JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
+    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
     @Parameter(property = "gatekeeper.ir", required = true)
     private File ir;
 
