@@ -56,7 +56,7 @@ final class TestSources {
         Path dir = testJavaRoot.resolve(cfg.javaPackage().replace('.', '/'));
         Files.createDirectories(dir);
         JavaSources.put(dir.resolve("GkJson.java"), Naming.render(resource("gatekeeper/GkJson.java.tpl"),
-                Map.of("package", cfg.javaPackage())));
+                Map.of("package", cfg.javaPackage(), "class", "GkJson")));
         JavaSources.put(dir.resolve(n.conformanceTest() + ".java"), conformanceSource(files));
 
         Path resources = testResourcesRoot.resolve(RESOURCE_DIR);
@@ -66,7 +66,7 @@ final class TestSources {
         }
     }
 
-    private static String resource(String name) throws IOException {
+    static String resource(String name) throws IOException {
         try (InputStream in = TestSources.class.getClassLoader().getResourceAsStream(name)) {
             if (in == null) throw new IOException("missing generator resource " + name);
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);

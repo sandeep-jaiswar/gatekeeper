@@ -79,6 +79,9 @@ For a service, the SUT is a thin harness: `reset` arranges the service's state (
 database, an in-memory instance), and `step` calls the real API and reads the state back. The harness maps
 the service's vocabulary to the spec's.
 
+Teams rarely write this loop: [11-adapters.md](11-adapters.md) generates typed adapters (Node, Python, Go), a
+Java adapter over an existing `<Name>Model`, and a no-code HTTP adapter (`--http`).
+
 `tools/reference_sut.mjs` answers from the reference interpreter for any spec. It is useful to self-test
 a run, and it shows the protocol in about 40 lines. `examples/counter-sut/` has hand-written Node and
 Python implementations of `spec/counter.yaml`.
@@ -111,7 +114,7 @@ drive the generated Java conformance test.
 ## CLI
 
 ```
-gatekeeper test <spec.yaml> --sut "<command>"
+gatekeeper test <spec.yaml> (--sut "<command>" | --http <config.yaml>)
     [--lean <dir>]                   Lake package with the generated model (default: lean)
     [--oracle <exe>]                 an already built gk_oracle instead of --lean
     [--oracle interpreter]           reference interpreter as oracle: local iteration only, reported as such

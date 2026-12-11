@@ -29,6 +29,11 @@ No domain vocabulary is built in. The design and the frozen contract are in
   cases are shortest witnesses, seeded random walks and trace files. Failures are shrunk and can be saved as
   regression traces. The SUT protocol is language-neutral; see
   [docs/plan/10-functional-testing.md](docs/plan/10-functional-testing.md) and `examples/counter-sut/`.
+- **Adapters** ([docs/plan/11-adapters.md](docs/plan/11-adapters.md)): `gatekeeper adapter --lang node|python|go`
+  generates typed state and event types, a vendored runtime that handles the protocol, and a skeleton with three
+  methods to fill in (`reset`, `apply`, `snapshot`). `gatekeeper test --http config.yaml` tests a REST service from a
+  YAML mapping with no code. The Java binding now includes `<Name>TestAdapter`, so an existing `<Name>Model`
+  implementation runs under `gatekeeper test` as it is.
 - **Java 21**: generator, JNI bridge, JUnit conformance test, Maven and Gradle plugins. Sample:
   `examples/java-counter` (its negative fixture must fail).
 - **Not yet**: Windows and macOS native builds in CI, the TypeScript and C# bindings (next phases).
@@ -52,6 +57,14 @@ node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter
 node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs --bug no-done"  # exit 5
 ```
 
+Connecting your own code (docs/plan/11-adapters.md):
+
+```
+node dist/cli.js adapter spec/counter.yaml --lang python --out my-adapter   # fill in my-adapter/counter_model.py
+node dist/cli.js test spec/counter.yaml --sut "python my-adapter/counter_adapter.py"
+node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http.yaml   # REST, no code
+```
+
 `test` exit codes: 0 pass, 3 the Lean oracle failed to build or disagrees with the interpreter, 5 the system
 under test diverges from the model (a minimal counterexample is printed), 6 the oracle is from a different
 spec, 8 transition coverage below `--min-coverage`.
@@ -67,13 +80,17 @@ spec, 8 transition coverage below `--min-coverage`.
 - `examples/order-lifecycle/`, `examples/person-lifecycle/` — domain examples: spec, IR, traces, and their
   own Lean project and native output (`spec/v1/` keeps the v1 originals of order-lifecycle).
 - `src/` — TypeScript core: spec loader and validator, expressions, interpreter, checker, traces, IR,
-  report, the Lean generator (`lean.ts`), and functional testing (`functional.ts`, `oracle.ts`, `sut.ts`).
+  report, the Lean generator (`lean.ts`), functional testing (`functional.ts`, `oracle.ts`, `sut.ts`), the adapter
+  generator (`adaptergen.ts`) and the HTTP adapter (`httpsut.ts`).
 - `examples/counter-sut/` — hand-written systems under test for `gatekeeper test` (Node with seeded bugs,
   Python).
 - `tools/reference_sut.mjs` — a system under test for any spec, answered by the reference interpreter.
+- `adapters/runtime/` — the adapter runtime libraries (Node, Python, Go) that generated adapters vendor.
+- `examples/counter-adapters/` — generated Node, Python and Go adapters with filled-in models.
+- `examples/counter-http/` — a REST counter service and the YAML mapping `gatekeeper test --http` reads.
 - `lean/`, `native/` — the core's own Lean project (model, proofs, oracle executable) and C output, generated
   from `spec/counter.ir.json`.
-- `adapters/java/` — code generator, Maven plugin, Gradle plugin.
+- `adapters/java/` — code generator (binding, JUnit conformance test, `<Name>TestAdapter`), Maven plugin, Gradle plugin.
 - `tools/native_replay.py` — replays a trace directory through a built shared library.
 - `.github/workflows/ci.yml` — core, Lean, functional-testing, native and Java-sample jobs.
 

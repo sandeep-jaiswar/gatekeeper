@@ -10,7 +10,10 @@ import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } f
 import { buildReport, junitXml, summaryJson } from "./report.js";
 import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
 import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
-import { ProcessSut } from "./sut.js";
+import { ProcessSut, Sut } from "./sut.js";
+import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./adaptergen.js";
+import { HttpSut, loadHttpConfig } from "./httpsut.js";
+import type { Ir } from "./lean.js";
 
 // Exit codes (docs/plan/09-generic-gate.md).
 const OK = 0;
@@ -29,7 +32,8 @@ function usage(): never {
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
-  gatekeeper test     <spec.yaml> --sut "<command>" [--lean lean | --oracle <exe> | --oracle interpreter]
+  gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
+  gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
                       [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
                       [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
                       [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
@@ -124,7 +128,11 @@ function writeOut(path: string, text: string): void {
 // 6 the oracle was built from a different spec, 8 transition coverage below --min-coverage.
 async function runTest(spec: Spec, rest: string[]): Promise<number> {
   const sutCmd = flag(rest, "--sut");
-  if (!sutCmd) usage();
+  const httpConfig = flag(rest, "--http");
+  if (!sutCmd === !httpConfig) {
+    console.error("give exactly one of --sut \"<command>\" and --http <config.yaml>");
+    return USAGE;
+  }
   const minCoverage = Number(flag(rest, "--min-coverage", "1"));
   if (!Number.isFinite(minCoverage) || minCoverage < 0 || minCoverage > 1) {
     console.error("--min-coverage must be between 0 and 1");
@@ -173,7 +181,18 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     console.log(`oracle: Lean model ${exe} (abi 0x${want.toString(16).padStart(8, "0")}, proofs checked by lake build)`);
   }
 
-  const sut = new ProcessSut(spec, sutCmd, timeout);
+  let sut: Sut;
+  if (httpConfig) {
+    try {
+      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout);
+    } catch (e) {
+      console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
+      oracle.close();
+      return USAGE;
+    }
+  } else {
+    sut = new ProcessSut(spec, sutCmd!, timeout);
+  }
   let r;
   try {
     r = await runFunctionalTests(spec, oracle, sut, {
@@ -273,6 +292,30 @@ function main(argv: string[]): number | Promise<number> {
 
     case "test":
       return runTest(spec, rest);
+
+    case "adapter": {
+      // Typed adapter skeleton for `gatekeeper test` (src/adaptergen.ts). Generated files are rewritten; the
+      // model file, the team's code, is written only once.
+      const lang = flag(rest, "--lang") as AdapterLang | undefined;
+      const out = flag(rest, "--out");
+      if (!lang || !out) usage();
+      if (!ADAPTER_LANGS.includes(lang)) {
+        console.error(`--lang must be one of ${ADAPTER_LANGS.join(", ")}${(lang as string) === "java" ? " (Java: the Java generator emits <Name>TestAdapter for your <Name>Model; see docs/plan/11-adapters.md)" : ""}`);
+        return USAGE;
+      }
+      let gen;
+      try {
+        gen = generateAdapter(JSON.parse(irJson(spec)) as Ir, lang, flag(rest, "--name"));
+      } catch (e) {
+        console.error(`adapter generation failed: ${(e as Error).message}`);
+        return SPEC_INVALID;
+      }
+      const r = writeAdapter(gen, out);
+      for (const f of r.written) console.log(`wrote ${join(out, f)}`);
+      for (const f of r.kept) console.log(`kept  ${join(out, f)} (yours; not overwritten)`);
+      console.log(`fill in reset, apply and snapshot in the model file, then run:\n  gatekeeper test ${specPath} --sut "${gen.run(out)}"`);
+      return OK;
+    }
 
     case "check":
       return runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));

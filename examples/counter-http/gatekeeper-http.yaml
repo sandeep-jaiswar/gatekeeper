@@ -1,0 +1,25 @@
+# Maps spec/counter.yaml onto the REST counter in server.mjs. No adapter code: gatekeeper test --http reads this.
+http:
+  baseUrl: ${env:COUNTER_URL:-http://127.0.0.1:8080}
+
+  # Arrange the start state of each test case through the service's test-only endpoint.
+  reset:
+    method: PUT
+    path: /test/state
+    body: { status: "{{state.phase}}", value: "{{state.count}}", armed: "{{state.armed}}" }
+
+  # One request per spec event. "{{params.by}}" becomes the JSON number of the event's parameter.
+  events:
+    Start: { method: POST, path: /counter/start }
+    Tick:  { method: POST, path: /counter/tick, body: { amount: "{{params.by}}" } }
+
+  # 200 = the transition applied; 409 (not allowed now) and 422 (invalid parameter) = rejected.
+  outcome: { applied: [200], rejected: [409, 422] }
+
+  # After each step, read the state back and map it to the spec's fields and enum members.
+  state:
+    request: { method: GET, path: /counter }
+    fields:
+      phase: { path: $.status, map: { idle: IDLE, running: RUNNING, done: DONE } }
+      count: $.value
+      armed: $.armed

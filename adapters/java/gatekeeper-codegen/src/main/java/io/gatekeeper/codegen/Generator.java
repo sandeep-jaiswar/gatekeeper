@@ -31,6 +31,7 @@ public final class Generator {
         Names names = Names.of(spec, cfg);
         JavaSources java = new JavaSources(spec, cfg, names);
         java.write(out.java());
+        new TestAdapterSources(spec, cfg, names, java).write(out.java());
         Files.createDirectories(out.nativeC());
         Path nativeFile = out.nativeC().resolve(names.nativeLibrary() + "_jni.c");
         Files.writeString(nativeFile, new JniSource(spec, java.bridgeFqn()).generate());

@@ -2,6 +2,7 @@ package com.example.counter;
 
 import com.example.counter.gate.CounterEvent;
 import com.example.counter.gate.CounterModel;
+import com.example.counter.gate.CounterResettable;
 import com.example.counter.gate.CounterResult;
 import com.example.counter.gate.CounterState;
 import com.example.counter.gate.Phase;
@@ -9,9 +10,10 @@ import com.example.counter.gate.Phase;
 /**
  * The team's production implementation of the counter model. It is ordinary Java with no dependency on the
  * generated bridge: the generated {@link CounterModel} interface is the only contract. The conformance test
- * replays the trace files against this class.
+ * replays the trace files against this class, and {@code gatekeeper test} drives it through the generated
+ * {@code CounterTestAdapter}. {@link CounterResettable} is optional: it lets a test case start from any state.
  */
-public final class CounterImpl implements CounterModel {
+public final class CounterImpl implements CounterModel, CounterResettable {
     private CounterState state = new CounterState(Phase.IDLE, 0, false);
 
     @Override
@@ -30,6 +32,11 @@ public final class CounterImpl implements CounterModel {
     @Override
     public CounterState snapshot() {
         return state;
+    }
+
+    @Override
+    public void reset(CounterState state) {
+        this.state = state;
     }
 
     private CounterResult start() {

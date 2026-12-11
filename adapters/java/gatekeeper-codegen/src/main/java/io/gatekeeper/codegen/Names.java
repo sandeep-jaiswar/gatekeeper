@@ -43,7 +43,7 @@ public record Names(
 
         Set<String> top = new HashSet<>();
         for (String t : new String[] {n.state(), n.event(), n.result(), model, n.bridge(), n.nativeModel(),
-                n.conformanceTest(), "GkJson"}) {
+                n.conformanceTest(), "GkJson", TestAdapterSources.GK_WIRE, name + "TestAdapter", name + "Resettable"}) {
             top.add(t);
         }
         for (Ir.EnumType e : ir.enums()) {

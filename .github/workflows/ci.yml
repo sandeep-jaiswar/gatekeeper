@@ -106,6 +106,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.23'
+          cache: false
       - name: install elan (Lean toolchain manager)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
@@ -138,6 +142,25 @@ jobs:
             node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs" \
               --traces build/cx-$bug --count 0 --no-witnesses --min-coverage 0
           done
+      - name: generated adapters (Node, Python, Go) pass against the Lean oracle
+        run: |
+          test -z "$(gofmt -l examples/counter-adapters/go)" || { gofmt -l examples/counter-adapters/go; echo "generated Go is not gofmt-clean"; exit 1; }
+          (cd examples/counter-adapters/go && go vet ./... && go build -o "$RUNNER_TEMP/counter-adapter" .)
+          node dist/cli.js test spec/counter.yaml --sut "node examples/counter-adapters/node/counter.adapter.mjs" --count 200
+          node dist/cli.js test spec/counter.yaml --sut "python3 examples/counter-adapters/python/counter_adapter.py" --count 200
+          node dist/cli.js test spec/counter.yaml --sut "$RUNNER_TEMP/counter-adapter" --count 200
+      - name: config-driven HTTP adapter against the example REST service (correct passes, bug exits 5)
+        run: |
+          node examples/counter-http/server.mjs --port 18080 & ok=$!
+          node examples/counter-http/server.mjs --port 18081 --bug no-done & bad=$!
+          sleep 1
+          COUNTER_URL=http://127.0.0.1:18080 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http.yaml --count 200
+          set +e
+          COUNTER_URL=http://127.0.0.1:18081 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http.yaml
+          code=$?
+          set -e
+          kill $ok $bad
+          [ "$code" = 5 ] || { echo "the buggy service was not caught (exit $code)"; exit 1; }
       - name: Lean oracle agrees with the reference interpreter on the domain examples
         run: |
           for s in order-lifecycle person-lifecycle; do
@@ -206,3 +229,20 @@ jobs:
         run: mvn -B -f examples/java-counter/pom.xml verify
       - name: negative fixture must fail, and the reference must pass (build.sh runs both)
         run: bash examples/java-counter/build.sh
+      - name: code generator unit tests
+        run: mvn -B -f adapters/java/gatekeeper-codegen/pom.xml test
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: the same CounterImpl, through the generated CounterTestAdapter, judged by the Lean oracle
+        run: |
+          npm ci && npm run build
+          mvn -B -f examples/java-counter/pom.xml compile
+          node dist/cli.js test spec/counter.yaml --traces examples/java-counter/traces --count 200 \
+            --sut "java -cp examples/java-counter/target/classes com.example.counter.gate.CounterTestAdapter com.example.counter.CounterImpl"

@@ -12,16 +12,16 @@ import java.util.Map;
  * beyond JUnit. Objects become LinkedHashMap, arrays become ArrayList, integers become Long,
  * other numbers become Double.
  */
-final class GkJson {
+final class {{class}} {
     private final String src;
     private int pos;
 
-    private GkJson(String src) {
+    private {{class}}(String src) {
         this.src = src;
     }
 
     static Object parse(String text) {
-        GkJson p = new GkJson(text);
+        {{class}} p = new {{class}}(text);
         Object value = p.value();
         p.skipWhitespace();
         if (p.pos != text.length()) throw p.error("trailing content");
