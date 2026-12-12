@@ -30,11 +30,41 @@ platform="$os-$cpu"
 : "${JAVA_HOME:=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
 export JAVA_HOME
 
+# Loads Visual Studio's compiler environment (INCLUDE, LIB and the tool directories on PATH) from vcvars64.bat, so that
+# the JNI library can include jni.h and the Windows SDK headers. The Lean toolchain's clang carries no hosted C headers,
+# which is why the JNI library is built with Visual Studio's compiler (docs/wiki/Installation.md).
+load_vs_environment() {
+  local vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" vs vcvars line key val
+  local -a parts
+  local newpath=""
+  [ -x "$vswhere" ] || fail "vswhere.exe not found: Visual Studio's C++ tools are needed for the JNI library on Windows"
+  vs="$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
+  [ -n "$vs" ] || fail "no Visual Studio installation with the C++ tools"
+  vcvars="$(cygpath -w "$vs/VC/Auxiliary/Build/vcvars64.bat")"
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "$key" in
+      INCLUDE|LIB|LIBPATH) export "$key=$val" ;;
+      Path|PATH)
+        IFS=';' read -ra parts <<< "$val"
+        for p in "${parts[@]}"; do
+          [ -n "$p" ] && newpath="$newpath:$(cygpath -u "$p" 2>/dev/null || true)"
+        done
+        ;;
+    esac
+  done < <(cmd //c "\"$vcvars\" >nul && set" | tr -d '\r')
+  [ -n "$newpath" ] || fail "vcvars64.bat did not set PATH"
+  export PATH="${newpath#:}"
+}
+
 if [ "$os" = win ]; then
-  # The same toolchain choice as the native CI job: Ninja, and the clang that ships with Lean (a GNU-style compiler).
-  prefix="$(cd "$repo/lean" && lean --print-prefix | tr '\\' '/')"
+  load_vs_environment
+  # Ninja, and the MSVC-compatible clang that ships with Visual Studio (clang-cl), or cl when clang-cl is not installed.
+  # The Lean toolchain's clang is not used for the JNI library; see the note above.
   export CMAKE_GENERATOR="${CMAKE_GENERATOR:-Ninja}"
-  export CC="${CC:-$prefix/bin/clang.exe}"
+  if command -v clang-cl > /dev/null 2>&1; then cc=clang-cl; else cc=cl; fi
+  export CC="${CC:-$cc}"
 fi
 
 work="$(mktemp -d)"
