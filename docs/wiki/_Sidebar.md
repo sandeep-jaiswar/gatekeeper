@@ -19,4 +19,5 @@
 
 **Reference**
 - [[Command Reference|Command-Reference]]
+- [[Compatibility]]
 - [[FAQ and Troubleshooting|FAQ-and-Troubleshooting]]
