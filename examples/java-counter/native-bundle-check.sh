@@ -1,44 +1,68 @@
 #!/usr/bin/env bash
-# Checks the bundled native path end to end (Linux x64): the JNI library and the Lean runtime are packed in a jar under
-# META-INF/native/linux-x64/ and loaded with no java.library.path. Three runs: a cold start (the runtime is copied into
-# the cache), a warm start (the cache is reused), and a start after the cached runtime was truncated, which must be
-# detected and rewritten. All three must print the same results.
+# Checks the bundled native path end to end on Linux x64, macOS (arm64 or x64) and Windows x64: the JNI library and the
+# Lean runtime are packed in a jar under META-INF/native/<os>-<arch>/ and loaded with no java.library.path. Three runs: a
+# cold start (the runtime is copied into the cache), a warm start (the cache is reused), and a start after the cached
+# runtime was truncated, which must be detected and rewritten. All three must print the same results.
 #
-# Environment: JDK 21 java, javac and jar on PATH; the Lean toolchain (elan) on PATH for native/build-jni.sh.
+# Environment: JDK 21 java, javac and jar on PATH (JAVA_HOME set by setup-java in CI); the Lean toolchain (elan) on PATH.
+# On Windows the native library is built with the clang that ships with the Lean toolchain and Ninja, the same choice
+# `gatekeeper build` makes, so no Visual Studio shell is needed; Ninja must be on PATH (pip install ninja).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
+fail() { echo "native-bundle-check: $*" >&2; exit 1; }
 
-if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
-  echo "native-bundle-check: only Linux x64 is covered so far" >&2
-  exit 1
-fi
+# The platform name and the file names, as the generated loader expects them (platform() and mapLibraryName).
+case "$(uname -s)" in
+  Linux)                os=linux; jni=libgk_counter_jni.so;    runtime=(libleanshared.so) ;;
+  Darwin)               os=osx;   jni=libgk_counter_jni.dylib; runtime=(libleanshared.dylib libInit_shared.dylib) ;;
+  MINGW*|MSYS*|CYGWIN*) os=win;   jni=gk_counter_jni.dll;      runtime=(libleanshared_1.dll libleanshared_2.dll libleanshared.dll libInit_shared.dll) ;;
+  *) fail "unsupported operating system $(uname -s)" ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64)  cpu=x64 ;;
+  arm64|aarch64) cpu=arm64 ;;
+  *) fail "unsupported CPU $(uname -m)" ;;
+esac
+platform="$os-$cpu"
+
 : "${JAVA_HOME:=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
 export JAVA_HOME
 
+if [ "$os" = win ]; then
+  # The same toolchain choice as the native CI job: Ninja, and the clang that ships with Lean (a GNU-style compiler).
+  prefix="$(cd "$repo/lean" && lean --print-prefix | tr '\\' '/')"
+  export CMAKE_GENERATOR="${CMAKE_GENERATOR:-Ninja}"
+  export CC="${CC:-$prefix/bin/clang.exe}"
+fi
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-fail() { echo "native-bundle-check: $*" >&2; exit 1; }
+if [ "$os" = win ]; then work="$(cygpath -m "$work")"; fi   # Java and jar read this path, so it must be a native one
+
+size_of() { wc -c < "$1" | tr -d ' '; }
 
 echo "== generate and compile the binding"
 bash "$here/build.sh" > "$work/build.log" 2>&1 || { cat "$work/build.log"; fail "build.sh failed"; }
 glue="$here/target/generated-sources/native/gk_counter_jni.c"
 [ -f "$glue" ] || fail "no JNI glue at $glue"
 
-echo "== build the native library (model, C ABI and JNI glue)"
+echo "== build the native library (model, C ABI and JNI glue) for $platform"
 bash "$repo/native/build-jni.sh" "$glue" "$work/native" > "$work/native.log" 2>&1 \
   || { cat "$work/native.log"; fail "native/build-jni.sh failed"; }
-jni="$work/native/libgk_counter_jni.so"
-runtime="$work/native/libleanshared.so"
-[ -f "$jni" ] && [ -f "$runtime" ] || fail "native build did not produce the JNI library and the runtime"
+[ -f "$work/native/$jni" ] || fail "native build did not produce $jni"
+for r in "${runtime[@]}"; do
+  [ -f "$work/native/$r" ] || fail "native build did not copy the runtime library $r beside the JNI library"
+done
 
 echo "== pack the classes and the natives into a jar"
-mkdir -p "$work/checkclasses" "$work/stage/META-INF/native/linux-x64"
+mkdir -p "$work/checkclasses" "$work/stage/META-INF/native/$platform"
 javac -d "$work/checkclasses" -cp "$here/target/build/classes" "$here/tools/NativeBundleCheck.java"
 cp -r "$here/target/build/classes/." "$work/stage/"
 cp "$work/checkclasses/NativeBundleCheck.class" "$work/stage/"
-cp "$jni" "$runtime" "$work/stage/META-INF/native/linux-x64/"
+cp "$work/native/$jni" "$work/stage/META-INF/native/$platform/"
+for r in "${runtime[@]}"; do cp "$work/native/$r" "$work/stage/META-INF/native/$platform/"; done
 jar cf "$work/counter-native.jar" -C "$work/stage" .
 
 # A private temporary directory, so the cache under test is this run's only.
@@ -57,12 +81,13 @@ warm="$(run)" || { echo "$warm"; fail "warm start failed"; }
 entries=("$tmpdir"/gatekeeper-native/*)
 [ "${#entries[@]}" -eq 1 ] && [ -d "${entries[0]}" ] || fail "expected one cache entry, found ${#entries[@]}"
 cache="${entries[0]}"
-[ "$(stat -c %s "$cache/libleanshared.so")" -eq "$(stat -c %s "$runtime")" ] || fail "cached runtime has the wrong size"
+expected="$(size_of "$work/native/${runtime[0]}")"
+[ "$(size_of "$cache/${runtime[0]}")" -eq "$expected" ] || fail "cached runtime has the wrong size"
 
 echo "== damaged cache entry (runtime truncated) must be rewritten"
-truncate -s 1000 "$cache/libleanshared.so"
+head -c 1000 "$cache/${runtime[0]}" > "$cache/damaged.part" && mv -f "$cache/damaged.part" "$cache/${runtime[0]}"
 repaired="$(run)" || { echo "$repaired"; fail "start after damage failed"; }
 [ "$repaired" = "$cold" ] || fail "start after damage printed different results"
-[ "$(stat -c %s "$cache/libleanshared.so")" -eq "$(stat -c %s "$runtime")" ] || fail "damaged runtime was not rewritten"
+[ "$(size_of "$cache/${runtime[0]}")" -eq "$expected" ] || fail "damaged runtime was not rewritten"
 
-echo "native-bundle-check: passed (cold, warm and damaged-cache starts agree)"
+echo "native-bundle-check: passed on $platform (cold, warm and damaged-cache starts agree)"

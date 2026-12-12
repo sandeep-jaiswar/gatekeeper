@@ -118,6 +118,6 @@ Not yet done:
   runtime DLLs' exports (native/windows-import-lib.cmake), since the toolchain's import libraries are MinGW-format.
   Windows is not in CI yet. The Linux build has not been tried on macOS.
 - JDK 22 and 25 runs in CI. The JDK 22+ FFM backend is a follow-up.
-- The bundled native path is checked on Linux x64 only (`examples/java-counter/native-bundle-check.sh`, CI job
-  `java-native-bundle`). macOS and Windows bundles are not tested yet.
+- The bundled native path is checked on Linux x64, macOS and Windows x64 by `examples/java-counter/native-bundle-check.sh`
+  (CI job `java-native-bundle`). The macOS and Windows checks are new, and their first CI runs decide whether they stay.
 - Gradle plugin (J5): done locally. `gatekeeper-gradle-plugin` shares the generator in `gatekeeper-codegen`, and `examples/java-orders-gradle` runs its tests on Linux and Windows. Not published.

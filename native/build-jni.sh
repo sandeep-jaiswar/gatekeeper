@@ -9,14 +9,19 @@
 #   LINKER  optional linker; on Windows pass the MSVC link.exe, since a Git-for-Windows link on PATH shadows it
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
-repo="$(cd "$here/.." && pwd)"
+# CMake on Windows cannot read Git Bash's /d/a/... paths, so directories are passed in their native form there (pwd -W).
+dirof() { (cd "$1" && case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) pwd -W ;; *) pwd ;; esac); }
+here="$(dirof "$(dirname "$0")")"
+repo="$(dirof "$here/..")"
 glue="${1:?usage: build-jni.sh <jni-glue.c> <build-dir>}"
 build="${2:?usage: build-jni.sh <jni-glue.c> <build-dir>}"
+mkdir -p "$build"
+build="$(dirof "$build")"
+glue="$(dirof "$(dirname "$glue")")/$(basename "$glue")"
 
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 17+ installation}"
 if [ -z "${LEAN_PREFIX:-}" ]; then
-  LEAN_PREFIX="$(cd "$repo/lean" && lean --print-prefix)"
+  LEAN_PREFIX="$(cd "$repo/lean" && lean --print-prefix | tr '\\' '/')"
 fi
 
 generator=()
@@ -42,7 +47,7 @@ cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${
   -DCMAKE_BUILD_TYPE=Release \
   -DLEAN_PREFIX="$LEAN_PREFIX" \
   -DLEAN_IR_DIR="$repo/lean/.lake/build/ir" \
-  -DGK_JNI_SOURCE="$(cd "$(dirname "$glue")" && pwd)/$(basename "$glue")"
+  -DGK_JNI_SOURCE="$glue"
 cmake --build "$build" --config Release
 
 case "$(uname -s)" in

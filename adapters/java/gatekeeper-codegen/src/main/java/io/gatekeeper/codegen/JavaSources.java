@@ -439,10 +439,16 @@ final class JavaSources {
                         }
                     }
 
-                    /** Runtime libraries the JNI library links against, in load order (the names the Maven and Gradle plugins bundle). */
+                    /**
+                     * Runtime libraries the JNI library links against, in load order. These are the names the native build
+                     * copies beside the JNI library (native/CMakeLists.txt): Windows splits the runtime into four DLLs,
+                     * macOS and Linux have libleanshared and, on macOS, libInit_shared.
+                     */
                     private static String[] runtimeLibraries() {
                         String p = platform();
-                        if (p.startsWith("win")) return new String[] {"libleanshared.dll", "libInit_shared.dll"};
+                        if (p.startsWith("win")) {
+                            return new String[] {"libleanshared_1.dll", "libleanshared_2.dll", "libleanshared.dll", "libInit_shared.dll"};
+                        }
                         if (p.startsWith("osx")) return new String[] {"libleanshared.dylib", "libInit_shared.dylib"};
                         return new String[] {"libleanshared.so"};
                     }
