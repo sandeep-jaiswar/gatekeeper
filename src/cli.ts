@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { printDoctor, runDoctor } from "./doctor.js";
 import { init } from "./init.js";
+import { diagnosticOf, githubAnnotation, OUTPUT_FORMATS, OutputFormat } from "./diagnostics.js";
 import { build } from "./build.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
@@ -13,7 +14,7 @@ import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } f
 import { buildReport, junitXml, summaryJson } from "./report.js";
 import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
 import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
-import { ProcessSut, Sut } from "./sut.js";
+import { ProcessSut, Sut, SutCapabilities } from "./sut.js";
 import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./adaptergen.js";
 import { HttpSut, loadHttpConfig } from "./httpsut.js";
 import type { Ir } from "./lean.js";
@@ -40,7 +41,7 @@ function usage(code = USAGE): never {
   gatekeeper init     [dir]                       write a starter spec to <dir>/gatekeeper/ticket.yaml
   gatekeeper doctor                               check that Node, elan and Lean are installed
   gatekeeper --version
-  gatekeeper validate <spec.yaml>
+  gatekeeper validate <spec.yaml> [--format text|json|github]
   gatekeeper check    <spec.yaml> [--depth N]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
@@ -49,10 +50,11 @@ function usage(code = USAGE): never {
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
                       [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
                       [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
+                      [--observe <field,...>] [--reset initial|any]
                       [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
-  gatekeeper lean     <ir.json> --out lean --native native
+  gatekeeper lean     <ir.json> --out lean --native native [--no-prove] [--verbose] [--profile] [--json out.json]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(code);
 }
@@ -153,6 +155,24 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   }
   const timeout = intFlag(rest, "--timeout", 10_000);
   const verbose = rest.includes("--verbose");
+  // Partial observation and reset-by-events (opt-in; for --http they override the config's observe and reset.to).
+  const caps: SutCapabilities = {};
+  const observeFlag = flag(rest, "--observe");
+  if (rest.includes("--observe")) {
+    if (!observeFlag || observeFlag.startsWith("--")) {
+      console.error("--observe needs a comma-separated list of field names");
+      return USAGE;
+    }
+    caps.observe = observeFlag.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  }
+  const resetFlag = flag(rest, "--reset");
+  if (rest.includes("--reset")) {
+    if (resetFlag !== "initial" && resetFlag !== "any") {
+      console.error("--reset must be initial or any");
+      return USAGE;
+    }
+    caps.resetsTo = resetFlag;
+  }
 
   let oracle: Oracle;
   const oracleFlag = flag(rest, "--oracle");
@@ -197,15 +217,26 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   let sut: Sut;
   if (httpConfig) {
     try {
-      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout);
+      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout, caps);
     } catch (e) {
       console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
       oracle.close();
       return USAGE;
     }
   } else {
-    sut = new ProcessSut(spec, sutCmd!, timeout);
+    try {
+      sut = new ProcessSut(spec, sutCmd!, timeout, undefined, caps);
+    } catch (e) {
+      console.error(`--observe: ${(e as Error).message}`);
+      oracle.close();
+      return USAGE;
+    }
   }
+  if (sut.observe) {
+    const hidden = spec.fields.map((f) => f.name).filter((n) => !sut.observe!.includes(n));
+    console.log(`observing ${sut.observe.join(", ")}; not observed (tracked by the model only): ${hidden.join(", ") || "none"}`);
+  }
+  if (sut.resetsTo === "initial") console.log("the SUT resets only to the initial state; other start states are reached by events");
   let r;
   try {
     r = await runFunctionalTests(spec, oracle, sut, {
@@ -220,10 +251,10 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       minCoverage,
       onCase: (o) => {
         if (o.status === "pass") {
-          if (verbose) console.log(`pass ${o.name} (${o.steps} steps)`);
+          if (verbose) console.log(`pass ${o.name} (${o.steps} steps${o.reachedBy ? `, start state reached by ${o.reachedBy} events` : ""})`);
           return;
         }
-        console.log(`${o.status === "trace-error" ? "TRACE ERROR" : "FAIL"} ${o.where ? `${o.where} ` : ""}${o.name}: ${o.failure!.message}`);
+        console.log(`${o.status === "trace-error" ? "TRACE ERROR" : o.status === "unreachable" ? "NOT RUN" : "FAIL"} ${o.where ? `${o.where} ` : ""}${o.name}: ${o.failure!.message}`);
         if (o.counterexample) for (const l of describeCounterexample(spec, o.counterexample)) console.log(`  ${l}`);
       },
     });
@@ -251,7 +282,8 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
 
   console.log(
     `${spec.name}: ${r.passed}/${r.cases.length} cases pass against the ${r.oracle === "lean" ? "Lean" : "interpreter"} oracle` +
-      `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}; ` +
+      `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}` +
+      `${r.unreachable ? `, ${r.unreachable} not run (start state unreachable from the initial state)` : ""}; ` +
       `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
   );
   if (r.failed > 0 || r.traceErrors > 0) return DIVERGES;
@@ -294,12 +326,30 @@ function main(argv: string[]): number | Promise<number> {
 
   const [cmd, specPath, ...rest] = argv;
   if (!cmd || !specPath) usage();
+  let format: OutputFormat = "text";
+  if (cmd === "validate") {
+    const f = flag(rest, "--format", "text") as OutputFormat;
+    if (!OUTPUT_FORMATS.includes(f)) {
+      console.error(`--format must be one of ${OUTPUT_FORMATS.join(", ")}`);
+      return USAGE;
+    }
+    format = f;
+  }
   let spec: Spec;
   try {
     spec = loadSpec(specPath);
   } catch (e) {
     if (e instanceof SpecError) {
-      console.error(`invalid: ${e.message}`);
+      const d = diagnosticOf(e);
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: false, diagnostics: [d] }, null, 2));
+      } else if (format === "github") {
+        console.log(githubAnnotation(d));
+      } else {
+        console.error(`invalid: ${e.message}`);
+        // On GitHub Actions the error also becomes an inline annotation on the spec file.
+        if (process.env.GITHUB_ACTIONS === "true") console.log(githubAnnotation(d));
+      }
       return SPEC_INVALID;
     }
     throw e;
@@ -307,6 +357,10 @@ function main(argv: string[]): number | Promise<number> {
 
   switch (cmd) {
     case "validate": {
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: true, spec: spec.name, diagnostics: [], notes: spec.notes }, null, 2));
+        return OK;
+      }
       console.log(
         `ok: ${spec.name} (${spec.fields.length} fields, ${spec.events.length} events, ${spec.transitions.length} transitions, ${spec.invariants.length} invariants)`,
       );

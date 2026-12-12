@@ -153,6 +153,19 @@ jobs:
           set -e
           kill $ok $bad
           [ "$code" = 5 ] || { echo "the buggy service was not caught (exit $code)"; exit 1; }
+      - name: partial observation and reset-by-events (HTTP service hides a field, resets only to initial)
+        run: |
+          node examples/counter-http/server.mjs --port 18082 --hide armed & ok=$!
+          node examples/counter-http/server.mjs --port 18083 --hide armed --bug no-done & bad=$!
+          sleep 1
+          COUNTER_URL=http://127.0.0.1:18082 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml --count 200 \
+            --traces examples/java-counter/traces
+          set +e
+          COUNTER_URL=http://127.0.0.1:18083 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml
+          code=$?
+          set -e
+          kill $ok $bad
+          [ "$code" = 5 ] || { echo "the buggy service was not caught in partial mode (exit $code)"; exit 1; }
       - name: Lean oracle agrees with the reference interpreter on the domain examples
         run: |
           for s in order-lifecycle person-lifecycle; do

@@ -221,6 +221,70 @@ export function witnessTraces(spec: Spec): Trace[] {
     .map((t) => ({ trace: `witness-${String(t.index).padStart(3, "0")}-${t.event}`, init, steps: covered.get(t.index)! }));
 }
 
+// Shortest event paths from the initial state, for systems that can only reset to the initial state. One
+// breadth-first exploration (same parameter plans and bounds as check(): spec.bounds.depth, maxTraces states)
+// keeps a parent pointer per reached state; `pathTo` rebuilds the applied steps that reach a state, or
+// returns undefined when the state is not reached within those bounds.
+export interface Reachability {
+  depth: number;
+  states: number;
+  truncated: boolean;
+  pathTo(target: State): TraceStep[] | undefined;
+}
+
+export function reachability(spec: Spec): Reachability {
+  const init = initialState(spec);
+  const plans = eventPlans(spec);
+  const key = (s: State) => JSON.stringify(spec.fields.map((f) => String(s[f.name])));
+  const parent = new Map<string, { from: string; step: TraceStep } | null>([[key(init), null]]);
+  let frontier: State[] = [init];
+  let truncated = false;
+  for (let d = 0; d < spec.bounds.depth && frontier.length > 0 && !truncated; d++) {
+    const next: State[] = [];
+    for (const state of frontier) {
+      const from = key(state);
+      for (const ev of spec.events) {
+        for (const params of plans.get(ev.name)!.combos()) {
+          let r: StepResult;
+          try {
+            r = step(spec, state, ev.name, params);
+          } catch (e) {
+            if (e instanceof SpecError) continue;
+            throw e;
+          }
+          if (!r.applied) continue;
+          const k = key(r.next);
+          if (parent.has(k)) continue;
+          if (parent.size >= spec.bounds.maxTraces) {
+            truncated = true;
+            break;
+          }
+          parent.set(k, { from, step: { event: ev.name, params, expect: { applied: true, state: r.next } } });
+          next.push(r.next);
+        }
+        if (truncated) break;
+      }
+      if (truncated) break;
+    }
+    frontier = next;
+  }
+  return {
+    depth: spec.bounds.depth,
+    states: parent.size,
+    truncated,
+    pathTo(target: State): TraceStep[] | undefined {
+      let k = key(target);
+      if (!parent.has(k)) return undefined;
+      const steps: TraceStep[] = [];
+      for (let p = parent.get(k); p; p = parent.get(k)) {
+        steps.unshift(p.step);
+        k = p.from;
+      }
+      return steps;
+    },
+  };
+}
+
 // Seeded random walks from the initial state. Parameters mix boundary candidates and uniform draws.
 // Expected results come from the reference interpreter. A walk stops early at a spec error.
 export function randomWalks(spec: Spec, seed: number, count: number, length: number): Trace[] {
