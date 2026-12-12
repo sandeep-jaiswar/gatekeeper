@@ -106,10 +106,15 @@ mkdir -p "$tmpdir"
 run() { java -Djava.io.tmpdir="$tmpdir" -cp "$work/counter-native.jar" NativeBundleCheck 2>&1 | grep -v "JAVA_TOOL_OPTIONS\|_JAVA_OPTIONS"; }
 
 if [ "$os" = win ]; then
-  # Diagnostic for the DLL dependency order: which DLLs each bundled library imports.
+  # Diagnostic for the DLL dependencies: the DLLs the Lean toolchain ships, and what each bundled library imports.
+  # MSYS_NO_PATHCONV keeps Git Bash from rewriting dumpbin's /dependents switch into a path.
+  prefix="$(cd "$repo/lean" && lean --print-prefix | tr '\\' '/')"
+  echo "-- DLLs in the Lean toolchain bin ($prefix/bin):"
+  ls "$prefix/bin" | grep -i '\.dll$' || true
+  echo "-- dumpbin: $(command -v dumpbin || echo 'not on PATH')"
   for f in "${runtime[@]}" "$jni"; do
     echo "-- imports of $f"
-    dumpbin /dependents "$(cygpath -w "$work/native/$f")" | tr -d '\r' | grep -i "^ *[A-Za-z_0-9.+-]*\.dll$" || true
+    MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$work/native/$f")" 2>&1 | tr -d '\r' | grep -i '\.dll' || true
   done
 fi
 
