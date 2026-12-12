@@ -76,6 +76,40 @@ Without it, a scenario that starts away from `initial()` fails with a message th
 - Exceptions thrown by your model become a failure at that step, with the exception text.
 - Anything your code prints to `System.out` is redirected to stderr, so logging cannot corrupt the protocol.
 
+## Running the proven model: `<Name>NativeModel`
+
+The generator also writes **`<Name>NativeModel`**, a `<Name>Model` whose transitions run in the Lean-compiled
+library instead of your code. A service that wants the proven transitions uses it:
+
+```java
+CounterModel counter = new CounterNativeModel();   // loads the native library once
+CounterResult r = counter.apply(new CounterEvent.Tick(1));
+```
+
+Its constructor calls `<Name>Bridge.load()`, which finds the library in one of two ways:
+
+- **Bundled.** The JNI library and the Lean runtime are in the jar under `META-INF/native/<os>-<arch>/`
+  (for example `linux-x64`). The loader copies them once into `<java.io.tmpdir>/gatekeeper-native/` and loads the
+  runtime first, then the JNI library. Later starts reuse that copy, so a warm start does not copy the runtime
+  again. The directory name carries a digest of the JNI library, so a rebuilt library gets a new directory. A
+  copy whose files are missing or have the wrong size is replaced.
+- **Not bundled.** The loader calls `System.loadLibrary` and looks for the library on `java.library.path`.
+
+Either way the loader refuses a library whose ABI version differs from the spec, so rebuild the native library
+when the spec changes.
+
+Requirements and limits:
+
+- JDK 21 or later. The native calls use JNI, which works on every JDK from 21 on. The FFM backend for JDK 22+
+  is not built yet.
+- Bundled natives are checked on Linux x64 only, by `examples/java-counter/native-bundle-check.sh` in CI. macOS
+  and Windows bundles are built by the plugins but not yet tested in CI.
+- The cache is never cleaned up automatically. Delete `gatekeeper-native` in the temporary directory to reclaim
+  space; the next start copies the runtime again.
+- The runtime is about 240 MB per platform. The cache check compares sizes, not contents, so a different runtime
+  of the same size under the same JNI library would not be copied again: delete the cache directory after
+  changing the runtime.
+
 ## JUnit conformance test versus `gatekeeper test`
 
 They complement each other:
