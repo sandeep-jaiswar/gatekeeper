@@ -197,7 +197,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   let sut: Sut;
   if (httpConfig) {
     try {
-      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout);
+      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout, { log: verbose ? (l) => console.log(l) : undefined });
     } catch (e) {
       console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
       oracle.close();

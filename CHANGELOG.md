@@ -18,6 +18,13 @@ The first release.
   reference interpreter), shrinks failures to minimal counterexamples, and writes JUnit and JSON reports.
 - **Adapters:** generated, typed adapters for Node, Python and Go (`adapter`), a configuration-only HTTP
   adapter (`test --http`), and the Java binding with Maven and Gradle plugins.
+- **HTTP adapter for corporate networks:** optional `auth` (OAuth 2.0 client credentials with a cached,
+  early-refreshed token; static bearer or basic), `tls` (CA bundle, mutual TLS with a passphrase from the
+  environment, a loud `insecureSkipVerify`), `proxy` and the standard `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`
+  variables, `retry` with exponential backoff and jitter (idempotent requests only unless an event sets
+  `retry: true`) and `timeoutMs`. Credentials, `Authorization`/`Cookie`-style headers and `${env:...}` values
+  in headers, bodies and paths are redacted (`***`) from every message, report and counterexample file.
+  The adapter now uses `node:http`/`node:https` instead of `fetch`; existing configs behave as before.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.

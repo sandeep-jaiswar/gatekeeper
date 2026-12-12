@@ -18,6 +18,8 @@
 //         phase: { path: $.status, map: { idle: IDLE, running: RUNNING, done: DONE } }
 //         count: $.value
 //         armed: $.armed
+//     # Optional, for corporate networks (docs/wiki/Adapter-HTTP.md): auth (bearer, basic, oauth2 client
+//     # credentials), tls (ca, cert, key, passphrase, insecureSkipVerify), proxy, retry, timeoutMs.
 //
 // Templates: a string that is exactly "{{state.<field>}}" or "{{params.<param>}}" becomes a typed JSON value
 // (int: number, or a decimal string beyond 2^53; bool; enum: the member name, or the service's word when the
@@ -25,17 +27,25 @@
 // paths). `|string` forces a string: "{{state.count|string}}". `${env:NAME}` and `${env:NAME:-default}` read
 // environment variables anywhere in the file.
 import { readFileSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type { Value } from "./expr.js";
 import type { Params, State } from "./interpreter.js";
 import type { ScalarType, Spec } from "./spec.js";
 import { Sut, SutError, SutStep } from "./sut.js";
+import {
+  AuthSettings, Authenticator, IDEMPOTENT, NO_RETRY, ProxySetting, RETRY_DEFAULTS, Redactor, RetrySettings, SENSITIVE_HEADER, TlsSettings,
+  Transport, showUrl,
+} from "./httptransport.js";
 
 export interface HttpRequestSpec {
   method: string;
   path: string;
   body?: unknown;
   headers?: Record<string, string>;
+  // Allow (true) or forbid (false) retrying this request; the default retries idempotent methods only.
+  retry?: boolean;
+  timeoutMs?: number;
 }
 
 export interface HttpOutcome {
@@ -57,14 +67,25 @@ export interface HttpConfig {
   events: Record<string, HttpRequestSpec & { outcome?: HttpOutcome }>;
   outcome: HttpOutcome;
   state: { request?: HttpRequestSpec; fields: Record<string, HttpFieldMap> };
+  // All optional; see docs/wiki/Adapter-HTTP.md.
+  timeoutMs?: number;
+  auth?: AuthSettings;
+  tls?: TlsSettings;
+  proxy?: ProxySetting;
+  retry?: RetrySettings;
+  // Values that must never appear in any output: credentials, ${env:...} values used in headers, bodies or paths.
+  secrets?: string[];
 }
 
 // ---- config ----------------------------------------------------------------------------------------
 
-function expandEnv(text: string): string {
+function expandEnv(text: string, used: string[] = []): string {
   return text.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, name: string, dflt?: string) => {
     const v = process.env[name];
-    if (v !== undefined && v !== "") return v;
+    if (v !== undefined && v !== "") {
+      used.push(v);
+      return v;
+    }
     if (dflt !== undefined) return dflt;
     throw new Error(`environment variable ${name} is not set`);
   });
@@ -80,7 +101,143 @@ function request(v: unknown, where: string): HttpRequestSpec {
   if (typeof o.path !== "string") throw new Error(`${where}.path must be a string`);
   const method = typeof o.method === "string" ? o.method.toUpperCase() : "POST";
   const headers = o.headers === undefined ? undefined : (obj(o.headers, `${where}.headers`) as Record<string, string>);
-  return { method, path: o.path, body: o.body, headers };
+  if (o.retry !== undefined && typeof o.retry !== "boolean") throw new Error(`${where}.retry must be true or false`);
+  const timeoutMs = positiveInt(o.timeoutMs, `${where}.timeoutMs`);
+  return { method, path: o.path, body: o.body, headers, retry: o.retry, timeoutMs };
+}
+
+function positiveInt(v: unknown, where: string): number | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v <= 0) throw new Error(`${where} must be a positive integer`);
+  return v;
+}
+
+const str = (v: unknown, where: string): string => {
+  if (typeof v !== "string" || v === "") throw new Error(`${where} must be a non-empty string`);
+  return v;
+};
+
+const optStr = (v: unknown, where: string): string | undefined => (v === undefined ? undefined : str(v, where));
+
+function strList(v: unknown, where: string): string[] {
+  const l = Array.isArray(v) ? v : [v];
+  return l.map((x, i) => str(x, `${where}[${i}]`));
+}
+
+function parseAuth(v: unknown): AuthSettings | undefined {
+  if (v === undefined) return undefined;
+  const o = obj(v, "http.auth");
+  const kinds = ["bearer", "basic", "oauth2"].filter((k) => o[k] !== undefined);
+  if (kinds.length !== 1 || Object.keys(o).length !== 1) throw new Error("http.auth must have exactly one of bearer, basic, oauth2");
+  if (kinds[0] === "bearer") return { kind: "bearer", token: str(o.bearer, "http.auth.bearer") };
+  if (kinds[0] === "basic") {
+    const b = obj(o.basic, "http.auth.basic");
+    return { kind: "basic", username: str(b.username, "http.auth.basic.username"), password: str(b.password, "http.auth.basic.password") };
+  }
+  const a = obj(o.oauth2, "http.auth.oauth2");
+  const tokenUrl = str(a.tokenUrl, "http.auth.oauth2.tokenUrl");
+  if (!/^https?:\/\//i.test(tokenUrl)) throw new Error("http.auth.oauth2.tokenUrl must be an http(s) URL");
+  const clientAuth = a.clientAuth === undefined ? "body" : a.clientAuth;
+  if (clientAuth !== "body" && clientAuth !== "basic") throw new Error("http.auth.oauth2.clientAuth must be body or basic");
+  const params = a.params === undefined ? undefined : Object.fromEntries(Object.entries(obj(a.params, "http.auth.oauth2.params")).map(([k, x]) => [k, String(x)]));
+  return {
+    kind: "oauth2",
+    tokenUrl,
+    clientId: str(a.clientId, "http.auth.oauth2.clientId"),
+    clientSecret: str(a.clientSecret, "http.auth.oauth2.clientSecret"),
+    scope: a.scope === undefined ? undefined : strList(a.scope, "http.auth.oauth2.scope").join(" "),
+    audience: optStr(a.audience, "http.auth.oauth2.audience"),
+    clientAuth,
+    params,
+  };
+}
+
+function parseTls(v: unknown, baseDir: string): TlsSettings | undefined {
+  if (v === undefined) return undefined;
+  const o = obj(v, "http.tls");
+  const read = (p: unknown, where: string): string => {
+    const file = resolvePath(baseDir, str(p, where));
+    try {
+      return readFileSync(file, "utf8");
+    } catch {
+      throw new Error(`${where}: cannot read ${file}`);
+    }
+  };
+  if ((o.cert === undefined) !== (o.key === undefined)) throw new Error("http.tls.cert and http.tls.key must be given together");
+  if (o.insecureSkipVerify !== undefined && typeof o.insecureSkipVerify !== "boolean") throw new Error("http.tls.insecureSkipVerify must be true or false");
+  return {
+    ca: o.ca === undefined ? undefined : strList(o.ca, "http.tls.ca").map((p, i) => read(p, `http.tls.ca[${i}]`)),
+    cert: o.cert === undefined ? undefined : read(o.cert, "http.tls.cert"),
+    key: o.key === undefined ? undefined : read(o.key, "http.tls.key"),
+    passphrase: optStr(o.passphrase, "http.tls.passphrase"),
+    insecureSkipVerify: o.insecureSkipVerify === true,
+  };
+}
+
+function parseProxy(v: unknown): ProxySetting | undefined {
+  if (v === undefined) return undefined;
+  if (v === false || v === "none") return { mode: "none" };
+  const o = typeof v === "string" ? { url: v } : obj(v, "http.proxy");
+  const url = str(o.url, "http.proxy.url");
+  if (!/^(http:\/\/)?[^/]+/i.test(url) || /^https:/i.test(url)) throw new Error("http.proxy must be an http:// proxy URL (or none)");
+  return { mode: "url", url, noProxy: o.noProxy === undefined ? undefined : strList(o.noProxy, "http.proxy.noProxy").flatMap((x) => x.split(",")).map((x) => x.trim()).filter((x) => x) };
+}
+
+function parseRetry(v: unknown): RetrySettings | undefined {
+  if (v === undefined) return undefined;
+  if (v === false) return NO_RETRY;
+  const o = v === true ? {} : obj(v, "http.retry");
+  const n = (k: string, d: number, min: number, max: number): number => {
+    const x = o[k] ?? d;
+    if (typeof x !== "number" || !Number.isInteger(x) || x < min || x > max) throw new Error(`http.retry.${k} must be an integer from ${min} to ${max}`);
+    return x;
+  };
+  const st = statuses(o.statuses, "http.retry.statuses") ?? RETRY_DEFAULTS.statuses;
+  const r = { retries: n("retries", RETRY_DEFAULTS.retries, 0, 10), statuses: st, baseDelayMs: n("baseDelayMs", RETRY_DEFAULTS.baseDelayMs, 0, 60_000), maxDelayMs: n("maxDelayMs", RETRY_DEFAULTS.maxDelayMs, 0, 300_000) };
+  if (r.maxDelayMs < r.baseDelayMs) throw new Error("http.retry.maxDelayMs must be at least baseDelayMs");
+  return r;
+}
+
+// Every string a ${env:...} value may have ended up in, besides the base URL: headers, bodies, paths, auth,
+// the key passphrase and the proxy.
+function collectSecrets(cfg: HttpConfig, used: string[]): string[] {
+  const hay: string[] = [];
+  const reqs = [cfg.reset, ...Object.values(cfg.events), ...(cfg.state.request ? [cfg.state.request] : [])];
+  for (const r of reqs) hay.push(r.path, JSON.stringify(r.body ?? ""), ...Object.values(r.headers ?? {}));
+  hay.push(...Object.values(cfg.headers));
+  const a = cfg.auth;
+  if (a?.kind === "bearer") hay.push(a.token);
+  if (a?.kind === "basic") hay.push(a.username, a.password);
+  if (a?.kind === "oauth2") hay.push(a.clientId, a.clientSecret, ...Object.values(a.params ?? {}));
+  if (cfg.tls?.passphrase) hay.push(cfg.tls.passphrase);
+  if (cfg.proxy?.mode === "url") hay.push(cfg.proxy.url);
+  const secrets = new Set<string>();
+  for (const v of used) if (v.length >= 4 && hay.some((h) => h.includes(v) || h.includes(JSON.stringify(v).slice(1, -1)))) secrets.add(v);
+  // Sensitive headers are secret whatever their source; keep the credential after a scheme word too.
+  for (const hs of [cfg.headers, ...reqs.map((r) => r.headers ?? {})]) {
+    for (const [k, v] of Object.entries(hs)) {
+      if (!SENSITIVE_HEADER.test(k) || typeof v !== "string") continue;
+      secrets.add(v);
+      const m = /^\s*\w+\s+(\S.*)$/.exec(v);
+      if (m) secrets.add(m[1]);
+    }
+  }
+  if (a?.kind === "bearer") secrets.add(a.token);
+  if (a?.kind === "basic") {
+    secrets.add(a.password);
+    secrets.add(Buffer.from(`${a.username}:${a.password}`).toString("base64"));
+  }
+  if (a?.kind === "oauth2") secrets.add(a.clientSecret);
+  if (cfg.tls?.passphrase) secrets.add(cfg.tls.passphrase);
+  for (const u of [cfg.baseUrl, cfg.proxy?.mode === "url" ? cfg.proxy.url : "", a?.kind === "oauth2" ? a.tokenUrl : ""]) {
+    try {
+      const url = new URL(/^[a-z]+:\/\//i.test(u) ? u : `http://${u}`);
+      if (url.password) secrets.add(decodeURIComponent(url.password));
+    } catch {
+      /* not a URL */
+    }
+  }
+  return [...secrets].filter((x) => x !== "");
 }
 
 function statuses(v: unknown, where: string): number[] | undefined {
@@ -99,8 +256,21 @@ function outcome(v: unknown, where: string): HttpOutcome {
   };
 }
 
-export function parseHttpConfig(spec: Spec, text: string): HttpConfig {
-  const doc = obj(parseYaml(expandEnv(text)), "config");
+// Errors never carry a secret: whatever was substituted from the environment is masked in the message, since a
+// YAML syntax error quotes the offending line.
+export function parseHttpConfig(spec: Spec, text: string, baseDir: string = process.cwd()): HttpConfig {
+  const used: string[] = [];
+  try {
+    return parseExpanded(spec, text, baseDir, used);
+  } catch (e) {
+    const r = new Redactor();
+    for (const v of used) if (v.length >= 4) r.add(v);
+    throw new Error(r.redact((e as Error).message));
+  }
+}
+
+function parseExpanded(spec: Spec, text: string, baseDir: string, used: string[]): HttpConfig {
+  const doc = obj(parseYaml(expandEnv(text, used)), "config");
   const h = obj(doc.http ?? doc, "http");
   if (typeof h.baseUrl !== "string") throw new Error("http.baseUrl must be a string");
   if (h.reset === undefined) throw new Error("http.reset is required: the run arranges a start state for every test case");
@@ -130,18 +300,28 @@ export function parseHttpConfig(spec: Spec, text: string): HttpConfig {
   }
   for (const k of Object.keys(fieldsRaw)) if (!spec.fields.some((f) => f.name === k)) throw new Error(`http.state.fields.${k} is not a field of ${spec.name}`);
 
-  return {
+  const cfg: HttpConfig = {
     baseUrl: h.baseUrl.replace(/\/+$/, ""),
     headers: h.headers === undefined ? {} : (obj(h.headers, "http.headers") as Record<string, string>),
     reset,
     events,
     outcome: outcome(h.outcome, "http.outcome"),
     state: { request: st.request === undefined ? undefined : request(st.request, "http.state.request"), fields },
+    timeoutMs: positiveInt(h.timeoutMs, "http.timeoutMs"),
+    auth: parseAuth(h.auth),
+    tls: parseTls(h.tls, baseDir),
+    proxy: parseProxy(h.proxy),
+    retry: parseRetry(h.retry),
   };
+  if (cfg.auth && Object.keys(cfg.headers).some((k) => k.toLowerCase() === "authorization")) {
+    throw new Error("give either http.auth or an Authorization header in http.headers, not both");
+  }
+  cfg.secrets = collectSecrets(cfg, used);
+  return cfg;
 }
 
 export function loadHttpConfig(spec: Spec, path: string): HttpConfig {
-  return parseHttpConfig(spec, readFileSync(path, "utf8"));
+  return parseHttpConfig(spec, readFileSync(path, "utf8"), dirname(resolvePath(path)));
 }
 
 // ---- JSON paths ($, .key, ['key'], [n]) --------------------------------------------------------------
@@ -167,12 +347,40 @@ export function jsonPath(doc: unknown, path: string): unknown {
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
+export interface HttpSutOptions {
+  log?: (line: string) => void; // transport events (token fetches, retries); never carries a secret
+  warn?: (line: string) => void; // defaults to stderr
+  env?: NodeJS.ProcessEnv; // proxy variables; defaults to process.env
+  sleep?: (ms: number) => Promise<void>;
+}
+
 export class HttpSut implements Sut {
+  private redactor = new Redactor();
+  private transport: Transport;
+  private auth?: Authenticator;
+  private timeoutMs: number;
+  private retry: RetrySettings;
+
   constructor(
     private spec: Spec,
     private cfg: HttpConfig,
-    private timeoutMs = 10_000,
-  ) {}
+    timeoutMs = 10_000,
+    opts: HttpSutOptions = {},
+  ) {
+    for (const x of cfg.secrets ?? []) this.redactor.add(x);
+    this.timeoutMs = cfg.timeoutMs ?? timeoutMs;
+    this.retry = cfg.retry ?? NO_RETRY;
+    const log = opts.log ? (l: string) => opts.log!(this.redactor.redact(l)) : undefined;
+    if (cfg.tls?.insecureSkipVerify) {
+      (opts.warn ?? ((l: string) => console.error(l)))(
+        "WARNING: http.tls.insecureSkipVerify is true: TLS certificates are NOT verified, so anyone on the network path can impersonate the service " +
+          "and read the credentials sent to it. Use http.tls.ca with your CA bundle instead.",
+      );
+    }
+    this.transport = new Transport({ tls: cfg.tls, proxy: cfg.proxy ?? { mode: "env" }, redactor: this.redactor, log, env: opts.env, sleep: opts.sleep });
+    if (cfg.auth) this.auth = new Authenticator(cfg.auth, this.transport, this.redactor, { timeoutMs: this.timeoutMs, retry: this.retry, log });
+    if (cfg.proxy?.mode === "url") log?.(`http: using proxy ${showUrl(/^[a-z]+:\/\//i.test(cfg.proxy.url) ? cfg.proxy.url : `http://${cfg.proxy.url}`)}`);
+  }
 
   // Spec value -> service value for a state field (inverse of its `map`), as text.
   private outward(field: string | undefined, v: Value): string {
@@ -229,31 +437,75 @@ export class HttpSut implements Sut {
   }
 
   private async send(req: HttpRequestSpec, what: string, state?: State, params?: Params, event?: string): Promise<{ status: number; body: unknown; text: string }> {
-    const url = this.cfg.baseUrl + (this.fill(req.path, state, params, event, true) as string);
-    const body = req.body === undefined ? undefined : JSON.stringify(this.fill(req.body, state, params, event));
-    let res: Response;
     try {
-      res = await fetch(url, {
-        method: req.method,
-        headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...this.cfg.headers, ...(req.headers ?? {}) },
-        body,
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      return await this.sendRaw(req, what, state, params, event);
     } catch (e) {
-      const cause = (e as { cause?: { code?: string } }).cause?.code;
-      throw new SutError(`${what}: ${req.method} ${url} failed: ${cause ?? (e as Error).message}`);
+      if (e instanceof SutError) throw new SutError(this.redactor.redact(e.message));
+      throw new SutError(this.redactor.redact(`${what}: ${(e as Error).message}`));
     }
-    const text = await res.text();
+  }
+
+  private async sendRaw(req: HttpRequestSpec, what: string, state?: State, params?: Params, event?: string): Promise<{ status: number; body: unknown; text: string }> {
+    const urlText = this.cfg.baseUrl + (this.fill(req.path, state, params, event, true) as string);
+    const body = req.body === undefined ? undefined : JSON.stringify(this.fill(req.body, state, params, event));
+    let url: URL;
+    try {
+      url = new URL(urlText);
+    } catch {
+      throw new SutError(`${what}: ${req.method} ${urlText} is not a valid URL`);
+    }
+    const lower = (h: Record<string, string> | undefined): Record<string, string> => Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    const retryAllowed = req.retry ?? IDEMPOTENT.has(req.method);
+    const timeoutMs = req.timeoutMs ?? this.timeoutMs;
+    const attempt = async (): Promise<{ status: number; text: string }> => {
+      const headers: Record<string, string> = {
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(this.auth ? { authorization: await this.auth.header() } : {}),
+        ...lower(this.cfg.headers),
+        ...lower(req.headers),
+      };
+      try {
+        const r = await this.transport.send({ url, method: req.method, headers, body, timeoutMs, retry: this.retry, retryAllowed, what });
+        return { status: r.status, text: r.text };
+      } catch (e) {
+        throw new SutError(`${what}: ${req.method} ${showUrl(url)} failed: ${(e as Error).message}`);
+      }
+    };
+    let res = await attempt();
+    if (res.status === 401 && this.auth?.refreshable) {
+      // The token may have been revoked or have expired early. A 401 means nothing was applied, so asking again
+      // with a fresh token is safe even for a POST.
+      this.auth.invalidate();
+      res = await attempt();
+    }
     let parsed: unknown;
     try {
-      parsed = text.trim() === "" ? undefined : JSON.parse(text);
+      parsed = res.text.trim() === "" ? undefined : JSON.parse(res.text);
     } catch {
       parsed = undefined;
     }
-    return { status: res.status, body: parsed, text };
+    return { status: res.status, body: parsed, text: res.text };
   }
 
-  async reset(state: State): Promise<void> {
+  // Every message that leaves the adapter passes through the redactor: response bodies may echo credentials.
+  private async guard<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof SutError) throw new SutError(this.redactor.redact(e.message));
+      throw e;
+    }
+  }
+
+  reset(state: State): Promise<void> {
+    return this.guard(() => this.resetRaw(state));
+  }
+
+  step(event: string, params: Params): Promise<SutStep> {
+    return this.guard(() => this.stepRaw(event, params));
+  }
+
+  private async resetRaw(state: State): Promise<void> {
     const r = await this.send(this.cfg.reset, "reset", state);
     const ok = this.cfg.reset.expect ? this.cfg.reset.expect.includes(r.status) : r.status >= 200 && r.status < 300;
     if (!ok) throw new SutError(`reset: HTTP ${r.status} ${r.text.slice(0, 200)}`);
@@ -285,7 +537,7 @@ export class HttpSut implements Sut {
     return s;
   }
 
-  async step(event: string, params: Params): Promise<SutStep> {
+  private async stepRaw(event: string, params: Params): Promise<SutStep> {
     const ev = this.cfg.events[event];
     const r = await this.send(ev, `step ${event}`, undefined, params, event);
     const oc = { ...this.cfg.outcome, ...Object.fromEntries(Object.entries(ev.outcome ?? {}).filter(([, v]) => v !== undefined)) } as HttpOutcome;
@@ -310,5 +562,7 @@ export class HttpSut implements Sut {
     return { applied, state: this.stateFrom(doc) };
   }
 
-  close(): void {}
+  close(): void {
+    this.transport.close();
+  }
 }
