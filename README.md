@@ -25,6 +25,9 @@ Gatekeeper, a 15-minute [getting started](docs/wiki/Getting-Started.md) tutorial
 The same pages are published to the [project wiki](https://github.com/sandeep-jaiswar/gatekeeper/wiki) by
 `.github/workflows/wiki.yml` on every push to main; edit them here, not in the wiki editor.
 
+Within 1.x, specs, adapters, build plugin settings and CI jobs keep working across upgrades; see
+[Compatibility](docs/wiki/Compatibility.md) for what is covered and the deprecation policy.
+
 ## Install
 
 ```sh
