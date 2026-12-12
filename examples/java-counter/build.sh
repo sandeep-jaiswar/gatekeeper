@@ -47,6 +47,12 @@ junit="$junit${sep}$m2/org/junit/platform/junit-platform-launcher/$junit_version
 junit="$junit${sep}$m2/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar"
 junit="$junit${sep}$m2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar"
 
+# Fail early and name the jar, instead of letting javac report a missing package.
+IFS="$sep" read -r -a jars <<< "$jackson$sep$junit"
+for j in "${jars[@]}"; do
+  [ -f "$j" ] || { echo "missing jar: $j (M2_REPO=$m2, sep=$sep)" >&2; ls "$m2/com/fasterxml/jackson/core/jackson-databind" >&2 || true; exit 1; }
+done
+
 rm -rf "$target"
 mkdir -p "$target/codegen"
 
