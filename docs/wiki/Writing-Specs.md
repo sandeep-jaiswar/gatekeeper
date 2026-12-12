@@ -144,6 +144,11 @@ Proofs cover linear integer arithmetic only. Multiply by a constant (`count * 2`
 (`total / 100`). A product of two fields, or a division by a field, is accepted by `validate`, `check` and `test`,
 but `lean` reports it as `unsupported-shape`.
 
+Each event's proof splits the enum and bool fields it depends on (those its guards, effects and invariants read or set) into their
+values, so its size is the product of those domain sizes. Fields it does not depend on are not split. Above 512 goals,
+`lean` reports `unsupported-shape` rather than producing a proof that exceeds Lean's default budget: for example, five
+enum fields of four members each, all read by an invariant, is 1024 goals.
+
 > **YAML tip.** Inside a `{ ... }` flow mapping, an expression with `?` and `:` must be quoted:
 > `set: { approvals: "approvals > 1 ? 2 : approvals + 1" }`. Otherwise YAML reads the `:` as a key separator.
 > Quoting any expression is always safe.

@@ -148,7 +148,7 @@ function constIntValue(e: IrExpr): bigint {
   throw new Error("constIntValue on a non-constant term");
 }
 function unsupportedShape(spec: string, detail: string): SpecError {
-  return new SpecError(spec, "unsupported-shape", `${detail}; the Lean proof generator cannot discharge it (linear integer arithmetic only)`);
+  return new SpecError(spec, "unsupported-shape", `${detail}; the Lean proof generator cannot discharge it`);
 }
 
 function leanInt(v: string): string {
@@ -268,8 +268,8 @@ export function generateLean(input: string | Ir): LeanOutput {
           case "/":
             if (e.type !== "int") throw new Error(`arithmetic ${e.op} with a non-int type`);
             // omega, which discharges the proofs, handles linear integer arithmetic only.
-            if (e.op === "*" && !isConstInt(e.l) && !isConstInt(e.r)) throw unsupportedShape(ir.spec, `${e.op}: product of two non-constant terms`);
-            if (e.op === "/" && !(isConstInt(e.r) && constIntValue(e.r) > 0n)) throw unsupportedShape(ir.spec, "/: divisor must be a positive constant");
+            if (e.op === "*" && !isConstInt(e.l) && !isConstInt(e.r)) throw unsupportedShape(ir.spec, `${e.op}: product of two non-constant terms (only linear integer arithmetic is provable)`);
+            if (e.op === "/" && !(isConstInt(e.r) && constIntValue(e.r) > 0n)) throw unsupportedShape(ir.spec, "/: divisor must be a positive constant (only linear integer arithmetic is provable)");
             return `(${l} ${e.op} ${r})`;
         }
         throw new Error(`unknown operator ${e.op}`);
@@ -440,9 +440,64 @@ end Gatekeeper.${mod}
   // Enum and bool fields and parameters are split into their constructors; int fields are left to omega.
   const stVar = (f: IrField): string => `st_${raw(f.name)}`;
   const rcasesPattern = `⟨${fields.map(stVar).join(", ")}⟩`;
+  // Field names an expression reads.
+  const refsIn = (e: IrExpr, out: Set<string>): void => {
+    switch (e.k) {
+      case "ref":
+        if (e.scope === "field") out.add(e.name);
+        return;
+      case "un":
+        refsIn(e.e, out);
+        return;
+      case "bin":
+        refsIn(e.l, out);
+        refsIn(e.r, out);
+        return;
+      case "cond":
+        refsIn(e.c, out);
+        refsIn(e.a, out);
+        refsIn(e.b, out);
+        return;
+      case "in":
+        refsIn(e.e, out);
+        for (const i of e.items) refsIn(i, out);
+        return;
+      default:
+        return;
+    }
+  };
+  // Enum and bool fields the proof of this event can depend on: those read or assigned by its transitions, and
+  // those an invariant reads. Splitting any other field only multiplies the goals (the cases are a product of
+  // the enum sizes), so it is left alone.
+  const relevantFields = (ev: IrEvent): Set<string> => {
+    const out = new Set<string>();
+    for (const t of transitionsOf(ev)) {
+      refsIn(t.when, out);
+      for (const a of t.set) {
+        out.add(a.field);
+        refsIn(a.expr, out);
+      }
+    }
+    for (const inv of ir.invariants) refsIn(inv.expr, out);
+    return out;
+  };
+  // The proof tactic splits each relevant enum or bool into its constructors, so one event's proof has as many
+  // goals as the product of those domain sizes. Lean's default heartbeat budget is exhausted beyond about 512
+  // goals (a 3x8 product builds, a 5x4 product does not), so larger products are reported, not generated.
+  const MAX_CASE_GOALS = 512;
   const caseSplit = (ev?: IrEvent): string[] => {
-    const vars = fields.filter((f) => f.type !== "int").map(stVar);
-    if (ev) for (const p of ev.params) if (p.type !== "int") vars.push(lid(p.name));
+    const used = ev ? relevantFields(ev) : new Set(fields.map((f) => f.name));
+    const fieldVars = fields.filter((f) => f.type !== "int" && used.has(f.name));
+    const vars = fieldVars.map(stVar);
+    const sizes: [string, number][] = fieldVars.map((f) => [f.name, f.type === "bool" ? 2 : enums.get(f.enum ?? "")?.members.length ?? 2]);
+    if (ev) for (const p of ev.params) if (p.type !== "int") { vars.push(lid(p.name)); sizes.push([p.name, p.type === "bool" ? 2 : enums.get(p.enum ?? "")?.members.length ?? 2]); }
+    const goals = sizes.reduce((n, [, k]) => n * k, 1);
+    if (ev && goals > MAX_CASE_GOALS) {
+      throw unsupportedShape(
+        ir.spec,
+        `${ev.name}: the proof splits ${sizes.map(([n, k]) => `${n} (${k})`).join(", ")} into ${goals} goals; the generator's limit is ${MAX_CASE_GOALS}`,
+      );
+    }
     return vars.length ? [`  cases ${vars.join(" <;> cases ")}`] : [];
   };
   const simpList = (extra: string[]): string =>

@@ -402,3 +402,23 @@ jobs:
           mvn -B -f examples/java-counter/pom.xml compile
           node dist/cli.js test spec/counter.yaml --traces examples/java-counter/traces --count 200 \
             --sut "java -cp examples/java-counter/target/classes com.example.counter.gate.CounterTestAdapter com.example.counter.CounterImpl"
+
+  gradle-plugin:
+    # The Gradle plugin's tests (Gradle TestKit). It needs the code generator in the local Maven repository first.
+    name: Gradle plugin tests (ubuntu)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: install the code generator locally (not published)
+        run: mvn -B -f adapters/java/pom.xml install -DskipTests
+      - name: Gradle plugin tests
+        working-directory: adapters/java/gatekeeper-gradle-plugin
+        run: ./gradlew --no-daemon test
