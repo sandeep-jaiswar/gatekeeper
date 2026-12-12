@@ -62,6 +62,7 @@ Output:
 |---|---|
 | `--junit <file.xml>` | JUnit report |
 | `--json <file.json>` | machine-readable report |
+| `--html <file.html>` | one self-contained HTML page: summary, per-case results, step-by-step counterexamples (expected against actual state) and transition coverage |
 | `--save-counterexamples <dir>` | write minimal counterexamples as trace files |
 | `--verbose` | print every scenario, not only failures |
 
@@ -74,7 +75,7 @@ trace suite, or to produce coverage evidence for the trace suite itself.
 |---|---|
 | `gatekeeper traces <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]` | writes generated traces (witnesses and random walks, defaults 50 × 12 steps) with their expected results |
 | `gatekeeper replay <spec.yaml> --traces <dir>` | checks that every trace file agrees with the spec |
-| `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit f] [--json f]` | replays traces and reports their transition coverage and the other [[coverage measures|Reading-Results#coverage-measures]], for CI evidence |
+| `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit f] [--json f] [--html f]` | replays traces and reports their transition coverage and the other [[coverage measures|Reading-Results#coverage-measures]], for CI evidence |
 | `gatekeeper verify <spec.yaml> [--depth N]` | `validate`, `ir` and `check` in one step |
 
 ## Native embedding (advanced)
