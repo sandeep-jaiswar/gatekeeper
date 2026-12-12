@@ -17,7 +17,7 @@ fail() { echo "native-bundle-check: $*" >&2; exit 1; }
 case "$(uname -s)" in
   Linux)                os=linux; jni=libgk_counter_jni.so;    runtime=(libleanshared.so) ;;
   Darwin)               os=osx;   jni=libgk_counter_jni.dylib; runtime=(libleanshared.dylib libInit_shared.dylib) ;;
-  MINGW*|MSYS*|CYGWIN*) os=win;   jni=gk_counter_jni.dll;      runtime=(libleanshared_1.dll libleanshared_2.dll libleanshared.dll libInit_shared.dll) ;;
+  MINGW*|MSYS*|CYGWIN*) os=win;   jni=gk_counter_jni.dll;      runtime=(libInit_shared.dll libleanshared_1.dll libleanshared_2.dll libleanshared.dll) ;;
   *) fail "unsupported operating system $(uname -s)" ;;
 esac
 case "$(uname -m)" in

@@ -447,7 +447,7 @@ final class JavaSources {
                     private static String[] runtimeLibraries() {
                         String p = platform();
                         if (p.startsWith("win")) {
-                            return new String[] {"libleanshared_1.dll", "libleanshared_2.dll", "libleanshared.dll", "libInit_shared.dll"};
+                            return new String[] {"libInit_shared.dll", "libleanshared_1.dll", "libleanshared_2.dll", "libleanshared.dll"};
                         }
                         if (p.startsWith("osx")) return new String[] {"libleanshared.dylib", "libInit_shared.dylib"};
                         return new String[] {"libleanshared.so"};
