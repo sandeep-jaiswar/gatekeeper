@@ -112,9 +112,49 @@ $ gatekeeper lean spec.ir.json --out lean --native native
 OBLIGATION FAILED preserves_Pay: event Pay: every applied transition keeps invariantHolds true
 ```
 
-A proof failed. Run `check` first: if it finds a violation, fix that. If `check` passes, the invariants are
-probably not strong enough to be proved one step at a time. Add the supporting invariant, as explained in
-[Writing Specs](Writing-Specs#invariants-that-prove-the-inductive-step).
+A proof failed. Gatekeeper then searches the model for the reason and explains it in spec terms, with
+the Lean error kept out of the way. There are two cases.
+
+**The spec is wrong.** An invariant is broken from a reachable state:
+
+```text
+OBLIGATION FAILED preserves_Add: event Add: every applied transition keeps invariantHolds true
+  invariant total_at_most_5 (total <= 5) is broken by transitions[0] (on Add, when open && total + n <= 10, set total: total + n) in a reachable state:
+    trace     Add(n: 3)
+    state     { total: 3, open: true }
+    event     Add(n: 3)
+    becomes   { total: 6, open: true }, which breaks total_at_most_5
+  the spec is wrong here: fix the transition, or the invariant if it is stated too strongly. ...
+```
+
+`transitions[0]` is the position in your `transitions:` list. Fix the transition, or the invariant if it was
+stated too strongly.
+
+**The invariant is true but not inductive.** It holds in every reachable state, yet the proof only assumes the
+invariants, so it also considers states the machine can never reach:
+
+```text
+OBLIGATION FAILED preserves_Step: event Step: every applied transition keeps invariantHolds true
+  invariant small (b <= 5) is not preserved by transitions[0] (on Step, when a < 5, set a: a + 1, b: b + 1).
+  it holds in every reachable state checked (6 states reachable within depth 8), but it is not inductive: ...
+    state     { a: 0, b: 5 }
+    event     Step()
+    becomes   { a: 1, b: 6 }, which breaks small
+  the state above is probably unreachable. Add a supporting invariant that rules it out ...
+```
+
+The state shown is the hint: add an invariant that excludes it (here `a == b`), as explained in
+[Writing Specs](Writing-Specs#invariants-that-prove-the-inductive-step). If neither search finds anything,
+Gatekeeper says so: with an exhaustive search that means the goal is true and the generated tactic could not
+prove it (usually multiplication or division of two variables).
+
+The raw Lean output is saved to `<lean dir>/.lake/gatekeeper-lake-build.log`; add `--verbose` to print it.
+Exit code 3 is unchanged.
+
+**Proof time.** Every `gatekeeper lean` run ends with the time `lake build` took, in total and per module
+(`proof time: 3.4s total (lake build); Model 1.6s, Export 1.5s, Proofs 1.6s`). `--profile` adds the time of
+every theorem, slowest first, at the cost of one more pass over the proofs. `--json <file>` writes the result,
+the diagnoses and the timings (`timing.totalMs`, `timing.modules`, `timing.theorems`, `failed[]`) for CI.
 
 | Obligation | What failed |
 |---|---|
