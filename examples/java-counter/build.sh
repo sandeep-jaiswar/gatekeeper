@@ -11,6 +11,14 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 m2="${M2_REPO:-$HOME/.m2/repository}"
+
+# Windows (Git Bash): java and javac are native programs, so they need C:/... paths and ';' between classpath entries.
+sep=:
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    sep=';'
+    here="$(cygpath -m "$here")"; repo="$(cygpath -m "$repo")"; m2="$(cygpath -m "$m2")" ;;
+esac
 codegen_src="$repo/adapters/java/gatekeeper-codegen/src/main/java"
 codegen_res="$repo/adapters/java/gatekeeper-codegen/src/main/resources"
 target="$here/target"
@@ -28,16 +36,16 @@ jackson_annotations_version="$(pom_version "$codegen_pom" jackson.annotations.ve
 junit_version="$(pom_version "$here/pom.xml" junit.version)"
 
 jackson="$m2/com/fasterxml/jackson/core/jackson-databind/$jackson_version/jackson-databind-$jackson_version.jar"
-jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-core/$jackson_version/jackson-core-$jackson_version.jar"
-jackson="$jackson:$m2/com/fasterxml/jackson/core/jackson-annotations/$jackson_annotations_version/jackson-annotations-$jackson_annotations_version.jar"
+jackson="$jackson${sep}$m2/com/fasterxml/jackson/core/jackson-core/$jackson_version/jackson-core-$jackson_version.jar"
+jackson="$jackson${sep}$m2/com/fasterxml/jackson/core/jackson-annotations/$jackson_annotations_version/jackson-annotations-$jackson_annotations_version.jar"
 # JUnit 6 ships every module at one version; opentest4j and apiguardian are the fixed companions it pulls in.
 junit="$m2/org/junit/jupiter/junit-jupiter-api/$junit_version/junit-jupiter-api-$junit_version.jar"
-junit="$junit:$m2/org/junit/jupiter/junit-jupiter-engine/$junit_version/junit-jupiter-engine-$junit_version.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-commons/$junit_version/junit-platform-commons-$junit_version.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-engine/$junit_version/junit-platform-engine-$junit_version.jar"
-junit="$junit:$m2/org/junit/platform/junit-platform-launcher/$junit_version/junit-platform-launcher-$junit_version.jar"
-junit="$junit:$m2/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar"
-junit="$junit:$m2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar"
+junit="$junit${sep}$m2/org/junit/jupiter/junit-jupiter-engine/$junit_version/junit-jupiter-engine-$junit_version.jar"
+junit="$junit${sep}$m2/org/junit/platform/junit-platform-commons/$junit_version/junit-platform-commons-$junit_version.jar"
+junit="$junit${sep}$m2/org/junit/platform/junit-platform-engine/$junit_version/junit-platform-engine-$junit_version.jar"
+junit="$junit${sep}$m2/org/junit/platform/junit-platform-launcher/$junit_version/junit-platform-launcher-$junit_version.jar"
+junit="$junit${sep}$m2/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar"
+junit="$junit${sep}$m2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar"
 
 rm -rf "$target"
 mkdir -p "$target/codegen"
@@ -48,7 +56,7 @@ cp -r "$codegen_res/." "$target/codegen/"
 
 # generate <config> <build-dir>: writes the binding for one config and returns the generator's exit code.
 generate() {
-  java -cp "$target/codegen:$jackson" io.gatekeeper.codegen.Main \
+  java -cp "$target/codegen${sep}$jackson" io.gatekeeper.codegen.Main \
     --ir "$here/gatekeeper/counter.ir.json" --config "$1"
 }
 
@@ -57,10 +65,10 @@ compile_and_test() {
   local out="$1" gen="$2"
   rm -rf "$out"; mkdir -p "$out/classes" "$out/test-classes" "$out/tools"
   javac -d "$out/classes" -cp "$jackson" $(find "$gen/gatekeeper" "$here/src/main/java" -name '*.java')
-  javac -d "$out/test-classes" -cp "$out/classes:$junit" $(find "$gen/test" "$here/src/test/java" -name '*.java')
+  javac -d "$out/test-classes" -cp "$out/classes${sep}$junit" $(find "$gen/test" "$here/src/test/java" -name '*.java')
   cp -r "$gen/test-resources/." "$out/test-classes/"
   javac -d "$out/tools" -cp "$junit" "$here/tools/RunTests.java"
-  java -cp "$out/tools:$out/test-classes:$out/classes:$junit" RunTests com.example.counter.CounterImplConformanceTest
+  java -cp "$out/tools${sep}$out/test-classes${sep}$out/classes${sep}$junit" RunTests com.example.counter.CounterImplConformanceTest
 }
 
 echo "== generate the binding (gatekeeper/gatekeeper.yaml)"
