@@ -192,6 +192,28 @@ event that represents the other's effect.
 - Names that are keywords in a target language are fine (`class`, `from`). Generated code adapts them, for
   example `class_` in Python.
 
+## Editor setup
+
+Gatekeeper publishes a JSON Schema for spec format 1,
+[`schema/gatekeeper-spec-1.schema.json`](https://github.com/sandeep-jaiswar/gatekeeper/blob/main/schema/gatekeeper-spec-1.schema.json),
+which gives completion, hover help and red squiggles for structural mistakes (unknown keys, a missing
+`initial`, a bad `type`). `gatekeeper init` writes the modeline for you; in any other spec add this as the
+first line:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/schema/gatekeeper-spec-1.schema.json
+```
+
+- **VS Code:** install the Red Hat "YAML" extension; it honours the modeline. To apply the schema to every spec
+  without a modeline, add to `settings.json`:
+  `"yaml.schemas": { "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/schema/gatekeeper-spec-1.schema.json": "gatekeeper/*.yaml" }`
+- **JetBrains IDEs:** Settings, Languages & Frameworks, Schemas and DTDs, JSON Schema Mappings; add the schema
+  URL (or the local file from a checkout), choose version "JSON Schema version 2020-12" and map it to your spec
+  files or folder.
+
+The schema checks structure only. Names that must resolve (an event in `on`, a field in `set`), expression
+types and the priority rule are checked by `gatekeeper validate`.
+
 ## Workflow while editing
 
 ```bash
@@ -201,8 +223,12 @@ gatekeeper ir spec.yaml --out spec.ir.json && \
 gatekeeper lean spec.ir.json --out lean --native native   # the proof
 ```
 
-Errors name a rule id in brackets, for example
-`invalid: spec.yaml: [type-int-range] field a: initial 5 is outside [0, 3]`.
+Errors name the file, line and column of the offending spot and a rule id in brackets, for example
+`invalid: spec.yaml:7:44: [type-int-range] field a: initial 5 is outside [0, 3]`. For a problem inside an
+expression the column points at the offending token where Gatekeeper can tell (a syntax error, an unknown
+name) and at the start of the expression otherwise. `gatekeeper validate spec.yaml --format json` prints the
+same diagnostics as JSON for editors and scripts, and `--format github` prints GitHub Actions `::error`
+annotations (they are also printed automatically when `GITHUB_ACTIONS=true`).
 
 | Rule | Meaning |
 |---|---|

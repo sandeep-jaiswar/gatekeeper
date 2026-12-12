@@ -16,6 +16,10 @@
 $Ref = if ($env:GATEKEEPER_REF) { $env:GATEKEEPER_REF } else { 'main' }
 $Repo = if ($env:GATEKEEPER_REPO) { $env:GATEKEEPER_REPO } else { 'https://github.com/sandeep-jaiswar/gatekeeper.git' }
 $LeanToolchain = 'leanprover/lean4:v4.36.0'
+# elan is installed from this release; its installer script must match the checksum before it runs.
+# Keep in step with .github/actions/setup-lean/action.yml and scripts/install.sh.
+$ElanVersion = 'v4.5.0'
+$ElanInitSha256 = '1d3c66430d0e7b719b104e1dea80e395a066e96c37b886f2de4b0e9025a037fb'
 
 function Say($m) { Write-Host "gatekeeper-install: $m" }
 # throw, not exit: piped into iex, exit would close the caller's terminal.
@@ -32,8 +36,14 @@ if ($env:SKIP_ELAN -ne '1') {
   if (-not (Get-Command elan -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $elanBin 'elan.exe'))) {
     Say 'installing elan, the Lean toolchain manager, into %USERPROFILE%\.elan'
     $init = Join-Path ([System.IO.Path]::GetTempPath()) 'elan-init.ps1'
-    Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1 -OutFile $init -ErrorAction Stop
-    & $init -NoPrompt 1 -DefaultToolchain none
+    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/leanprover/elan/$ElanVersion/elan-init.ps1" -OutFile $init -ErrorAction Stop
+    $got = (Get-FileHash -Algorithm SHA256 $init).Hash.ToLowerInvariant()
+    if ($got -ne $ElanInitSha256) {
+      Remove-Item $init -ErrorAction SilentlyContinue
+      Fail "elan-init.ps1 $ElanVersion has SHA-256 $got, expected $ElanInitSha256; not running it"
+    }
+    # -ElanVersion makes the script download this release's binary instead of the latest one.
+    & $init -NoPrompt 1 -DefaultToolchain none -ElanVersion $ElanVersion.TrimStart('v')
     Remove-Item $init -ErrorAction SilentlyContinue
   }
   $env:Path = "$elanBin;$env:Path"

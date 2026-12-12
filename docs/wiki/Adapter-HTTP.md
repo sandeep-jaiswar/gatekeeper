@@ -114,6 +114,50 @@ Use `state.request` when rejected requests do not return the state, which is usu
 
 Every event and every field must be mapped. Unknown names are reported before the run starts.
 
+## Less control: hidden fields and reset to initial only
+
+Both are optional and independent. `examples/counter-http/gatekeeper-http-partial.yaml` uses both against the
+same service started with `--hide armed`.
+
+```yaml
+http:
+  observe: [phase, count]                      # the fields the service exposes
+  reset: { method: POST, path: /test/reset }   # no state: it can only restore the initial state
+  state:
+    fields:                                    # only the observed fields are mapped
+      phase: { path: $.status, map: { idle: IDLE, running: RUNNING, done: DONE } }
+      count: $.value
+```
+
+- `observe` lists the spec fields the service exposes. Only they are mapped under `state.fields` and compared
+  with the Lean model; the model still tracks the others. Without `observe`, every field must be mapped, as
+  before. Failures and reports list the fields that were not observed. `--observe a,b` overrides the list.
+- `reset.to: initial` (also inferred when the reset request has no `{{state.*}}` template) says the reset can
+  only restore the initial state. A scenario that starts elsewhere, such as a trace from an incident, is run by
+  replaying a shortest event path from the initial state; if its start state is not reachable within the
+  spec's bounds it is reported as not run. `reset.to: any` is the default for a reset that sends the state.
+  `--reset initial|any` overrides it.
+
+## Parallel runs
+
+`gatekeeper test --jobs N` runs N scenarios at once. Each worker resets and reads the service, so workers that
+share one instance would overwrite each other's state. Unless the config says how workers are kept apart, the
+HTTP adapter runs one scenario at a time and prints a note. Two ways to opt in:
+
+```yaml
+baseUrls: [http://127.0.0.1:8080, http://127.0.0.1:8081, http://127.0.0.1:8082]   # one instance per worker
+```
+
+```yaml
+baseUrl: http://127.0.0.1:808{{worker}}          # or a tenant per worker:
+headers: { X-Tenant: "test-{{worker}}" }
+reset: { method: PUT, path: "/tenants/{{worker}}/state", body: { ... } }
+```
+
+`{{worker}}` is the worker number, 0 to N-1, and works in the base URL, headers, paths and bodies (a body value
+that is exactly `"{{worker}}"` becomes a JSON number). With `baseUrls`, `--jobs` is lowered to the number of
+URLs. The service must hold independent state per instance or tenant.
+
 ## The test-only reset endpoint
 
 Gatekeeper must put the service into a known state before each scenario. Expose an endpoint that exists only

@@ -21,9 +21,12 @@ No domain vocabulary is built in. The design and the frozen contract are in
 **New here? Read the user guide in [docs/wiki](docs/wiki/Home.md).** It covers why and when to use
 Gatekeeper, a 15-minute [getting started](docs/wiki/Getting-Started.md) tutorial,
 [writing specs](docs/wiki/Writing-Specs.md), [connecting your code](docs/wiki/Connecting-Your-Code.md),
-[reading results](docs/wiki/Reading-Results.md) and [CI integration](docs/wiki/CI-Integration.md).
+[reading results](docs/wiki/Reading-Results.md) and [CI integration](docs/wiki/CI-Integration.md): a GitHub Action (`uses: sandeep-jaiswar/gatekeeper@main`), plus GitLab, Jenkins and Azure Pipelines files in [docs/ci](docs/ci).
 The same pages are published to the [project wiki](https://github.com/sandeep-jaiswar/gatekeeper/wiki) by
 `.github/workflows/wiki.yml` on every push to main; edit them here, not in the wiki editor.
+
+Within 1.x, specs, adapters, build plugin settings and CI jobs keep working across upgrades; see
+[Compatibility](docs/wiki/Compatibility.md) for what is covered and the deprecation policy.
 
 ## Install
 
@@ -124,6 +127,7 @@ spec, 8 transition coverage below `--min-coverage`.
   from `spec/counter.ir.json`.
 - `adapters/java/` — code generator (binding, JUnit conformance test, `<Name>TestAdapter`), Maven plugin, Gradle plugin.
 - `tools/native_replay.py` — replays a trace directory through a built shared library.
+- `action.yml`, `scripts/ci/` — the composite GitHub Action and its helpers.
 - `.github/workflows/ci.yml` — core, Lean, functional-testing, native and Java-sample jobs.
 
 ## Known limits

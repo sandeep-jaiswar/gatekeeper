@@ -1,0 +1,28 @@
+spec: 1
+name: wrong-invariant
+description: >
+  Proof-failure fixture. The invariant is simply false: Add can raise total past 5 from the initial state.
+  `check` finds the trace; `gatekeeper lean` fails preserves_Add and shows the same counterexample.
+
+fields:
+  total: { type: int, min: 0, max: 10, initial: 0 }
+  open: { type: bool, initial: true }
+
+events:
+  Add:
+    n: { type: int, min: 1, max: 3 }
+  Close: {}
+
+transitions:
+  - on: Add
+    when: open && total + n <= 10
+    set: { total: total + n }
+  - on: Close
+    when: open
+    set: { open: false }
+
+invariants:
+  - name: total_at_most_5
+    expr: total <= 5
+
+bounds: { depth: 6, maxTraces: 1000 }

@@ -1,0 +1,27 @@
+name: setup-lean
+description: >-
+  Install elan, the Lean toolchain manager, from a pinned release. The installer script is fetched from the
+  release tag and checked against a SHA-256 before it runs, and it is pointed at the same release's binary
+  (upstream it downloads the latest one). The Lean toolchain itself comes from each project's lean-toolchain
+  file on the first lake build. To move to a new elan release, change ELAN_VERSION and ELAN_INIT_SHA256 here and
+  in scripts/install.sh and scripts/install.ps1 (a unit test checks that the three agree).
+
+runs:
+  using: composite
+  steps:
+    - name: install elan (pinned, checksum-verified)
+      shell: bash
+      env:
+        ELAN_VERSION: v4.5.0
+        ELAN_INIT_SHA256: a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+      run: |
+        set -euo pipefail
+        init="$RUNNER_TEMP/elan-init.sh"
+        curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/$ELAN_VERSION/elan-init.sh" -o "$init"
+        echo "$ELAN_INIT_SHA256  $init" | sha256sum -c -
+        # Verified as published; now point it at this release's binary instead of the latest one.
+        sed "s#/latest/download/#/download/$ELAN_VERSION/#g" "$init" > "$init.pinned"
+        grep -q "/download/$ELAN_VERSION/" "$init.pinned"
+        sh "$init.pinned" -y --default-toolchain none
+        rm -f "$init" "$init.pinned"
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"

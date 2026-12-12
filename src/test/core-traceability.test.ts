@@ -123,7 +123,7 @@ test("report: JUnit testcases carry transition, invariant and requirement proper
   assert.match(xml, /<property name="transition" value="TR-ORDER-FILL"\/>/);
   assert.match(xml, /<property name="invariant" value="INV-ORDER-01"\/>/);
   assert.match(xml, /<property name="requirement" value="REQ-ORD-003"\/>/);
-  assert.equal(xml.match(/<testcase /g)!.length, r.outcomes.length + 1);
+  assert.equal(xml.match(/<testcase /g)!.length, r.outcomes.length + 1 + r.metrics.length);
 });
 
 test("check: JSON and JUnit reports list invariants and transitions with their requirements", () => {
