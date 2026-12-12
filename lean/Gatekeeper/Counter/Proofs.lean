@@ -21,7 +21,7 @@ theorem preserves_Tick (gk_s gk_s' : Machine) («by» : Int) (h : invariantHolds
     (hs : step gk_s (Event.Tick «by») = Result.applied gk_s') :
     invariantHolds gk_s' = true := by
   rcases gk_s with ⟨st_phase, st_count, st_armed⟩
-  cases st_phase <;> cases st_armed
+  cases st_phase
   all_goals simp [step, paramsOk_Tick, guard_t1, effect_t1, guard_t2, effect_t2] at hs
   all_goals (repeat' split at hs)
   all_goals (cases hs <;> simp_all [invariantHolds, boundsHold, inv_count_within_bounds, guard_t1, effect_t1, guard_t2, effect_t2] <;> omega)
@@ -29,7 +29,7 @@ theorem preserves_Tick (gk_s gk_s' : Machine) («by» : Int) (h : invariantHolds
 theorem disjoint_Tick_t1_t2 (gk_s : Machine) («by» : Int) :
     (guard_t1 gk_s «by» && guard_t2 gk_s «by») = false := by
   rcases gk_s with ⟨st_phase, st_count, st_armed⟩
-  cases st_phase <;> cases st_armed
+  cases st_phase
   all_goals (simp_all [guard_t1, guard_t2] <;> omega)
 
 end Gatekeeper.Counter

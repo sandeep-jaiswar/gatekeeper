@@ -75,7 +75,8 @@ Pinning a release, internal mirrors, proxies and a manual install are covered in
   `gatekeeper test` adapters (the JSON-lines protocol) rather than through the C library. The native C library
   is built and its trace replay run on Linux, macOS and Windows in CI.
 - **Proof scope**: the generated proofs cover linear integer arithmetic only: `*` needs one constant operand,
-  and `/` needs a positive constant divisor. Other shapes are reported as `unsupported-shape` at `lean` time.
+  and `/` needs a positive constant divisor. An event whose proof would split more than 512 enum or bool
+  combinations is also reported as `unsupported-shape`. Other shapes are reported at `lean` time.
 
 ## Working from a clone
 
