@@ -18,6 +18,7 @@ import { Params, State, step as interpret } from "./interpreter.js";
 import { Oracle, OracleError } from "./oracle.js";
 import type { ScalarType, Spec } from "./spec.js";
 import { Sut, SutError } from "./sut.js";
+import { caseProperties, coverageOf, junitProperties, type Coverage } from "./traceability.js";
 import { encodeTrace, randomWalks, readTraceFile, Trace, TraceStep, witnessTraces } from "./traces.js";
 
 export interface TestInput {
@@ -98,6 +99,8 @@ export interface FunctionalResult {
   coverage: number;
   minCoverage: number;
   coverageOk: boolean;
+  // Per transition and invariant: ids, requirements and how many passing cases exercised them.
+  traceability: Coverage;
 }
 
 // ---- formatting ----------------------------------------------------------------------------------
@@ -372,6 +375,10 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
     coverage,
     minCoverage: opts.minCoverage,
     coverageOk: coverage + 1e-12 >= opts.minCoverage,
+    traceability: coverageOf(
+      spec,
+      outcomes.map((o) => ({ passed: o.status === "pass", steps: o.steps, transitions: o.transitions })),
+    ),
   };
 }
 
@@ -396,10 +403,11 @@ export function functionalJunit(spec: Spec, r: FunctionalResult): string {
   const cls = `gatekeeper.test.${xmlEscape(r.spec)}`;
   const cases = r.cases.map((o) => {
     const name = xmlEscape(o.where ? `${o.where} ${o.name}` : o.name);
-    if (!o.failure) return `    <testcase classname="${cls}" name="${name}"/>`;
+    const props = junitProperties(caseProperties(spec, o.transitions));
+    if (!o.failure) return props ? `    <testcase classname="${cls}" name="${name}">\n${props}\n    </testcase>` : `    <testcase classname="${cls}" name="${name}"/>`;
     const body = o.counterexample ? describeCounterexample(spec, o.counterexample).join("\n") : o.failure.message;
     const kind = o.status === "trace-error" ? "trace-error" : "divergence";
-    return `    <testcase classname="${cls}" name="${name}"><failure type="${kind}" message="${xmlEscape(o.failure.message)}">${xmlEscape(body)}</failure></testcase>`;
+    return `    <testcase classname="${cls}" name="${name}">${props ? `\n${props}\n    ` : ""}<failure type="${kind}" message="${xmlEscape(o.failure.message)}">${xmlEscape(body)}</failure></testcase>`;
   });
   const covMsg = `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal}), required ${(r.minCoverage * 100).toFixed(1)}%`;
   cases.push(
@@ -433,6 +441,7 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
         coverage: Number(r.coverage.toFixed(6)),
         minCoverage: r.minCoverage,
         coverageOk: r.coverageOk,
+        traceability: r.traceability,
         failures: r.cases
           .filter((o) => o.failure)
           .map((o) => ({

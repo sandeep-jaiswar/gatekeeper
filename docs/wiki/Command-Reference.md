@@ -10,7 +10,7 @@ All commands take the spec file first. See [[Reading Results|Reading-Results]] f
 | `gatekeeper doctor` | checks Node.js, elan and the pinned Lean release (required) and Python, Go, Java, Maven (optional); exit 7 when a required tool is missing |
 | `gatekeeper --version` | prints the Gatekeeper version |
 | `gatekeeper validate <spec.yaml>` | parses and type-checks the spec |
-| `gatekeeper check <spec.yaml> [--depth N]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path |
+| `gatekeeper check <spec.yaml> [--depth N] [--junit f] [--json f] [--lean dir]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path. The reports list every invariant and transition with its id and requirements |
 | `gatekeeper ir <spec.yaml> [--out <file.json>]` | writes the IR that the generators read |
 | `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
 | `gatekeeper adapter <spec.yaml> --lang node\|python\|go --out <dir> [--name <Pascal>]` | generates a typed adapter; your model file is written once and never overwritten |
@@ -72,6 +72,7 @@ trace suite, or to produce coverage evidence for the trace suite itself.
 | `gatekeeper traces <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]` | writes generated traces (witnesses and random walks, defaults 50 × 12 steps) with their expected results |
 | `gatekeeper replay <spec.yaml> --traces <dir>` | checks that every trace file agrees with the spec |
 | `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit f] [--json f]` | replays traces and reports their transition coverage, for CI evidence |
+| `gatekeeper trace-matrix <spec.yaml> [--traces <dir>] [--results <test.json>] [--lean <dir> [--build]] [--no-check] [--format md\|csv\|json] [--out f] [--strict]` | requirements traceability matrix: requirement, rule, proof status, model check, passing tests; see [[Traceability]]. `--strict` exits 8 unless every requirement is proved and tested |
 | `gatekeeper verify <spec.yaml> [--depth N]` | `validate`, `ir` and `check` in one step |
 
 ## Native embedding (advanced)

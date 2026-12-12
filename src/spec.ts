@@ -41,7 +41,15 @@ export interface SetItem {
   expr: Expr;
 }
 
-export interface Transition {
+// Traceability metadata (optional on transitions and invariants). It documents which requirements a rule
+// implements; it never changes behaviour, so it is excluded from the IR abiVersion (src/ir.ts).
+export interface TraceMeta {
+  id?: string;
+  requirements: string[];
+  description?: string;
+}
+
+export interface Transition extends TraceMeta {
   index: number;
   event: string;
   priority: number;
@@ -49,11 +57,16 @@ export interface Transition {
   set: SetItem[];
 }
 
-export interface Invariant {
+export interface Invariant extends TraceMeta {
   name: string;
   src: string;
   expr: Expr;
 }
+
+// Traceability id (`INV-ORDER-01`, `TR.submit`) and requirement reference (`REQ-123`, `JIRA:PAY-42`) shapes.
+export const TRACE_ID = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
+export const REQUIREMENT_REF = /^[A-Za-z0-9][A-Za-z0-9_.:/#-]{0,127}$/;
+const META_KEYS = ["id", "requirements", "description"];
 
 export interface Spec {
   name: string;
@@ -112,6 +125,35 @@ export function specFromDocument(file: string, raw: unknown): Spec {
   };
   const ident = (s: string, where: string): void => {
     if (!IDENT.test(s) || RESERVED.has(s)) fail("identifier", `${where}: "${s}" is not a valid identifier`);
+  };
+  // Optional traceability keys shared by transitions and invariants. Ids share one namespace.
+  const traceIds = new Map<string, string>();
+  const traceMeta = (o: Record<string, unknown>, where: string): TraceMeta => {
+    const meta: TraceMeta = { requirements: [] };
+    if (o.id !== undefined) {
+      if (typeof o.id !== "string" || !TRACE_ID.test(o.id)) {
+        fail("trace-id", `${where}: id ${JSON.stringify(o.id)} must match ${TRACE_ID.source}`);
+      }
+      const prev = traceIds.get(o.id as string);
+      if (prev !== undefined) fail("trace-id", `${where}: id ${o.id} is already used by ${prev}`);
+      traceIds.set(o.id as string, where);
+      meta.id = o.id as string;
+    }
+    if (o.requirements !== undefined) {
+      if (!Array.isArray(o.requirements)) fail("trace-id", `${where}: requirements must be a list`);
+      for (const r of o.requirements as unknown[]) {
+        if (typeof r !== "string" || !REQUIREMENT_REF.test(r)) {
+          fail("trace-id", `${where}: requirement ${JSON.stringify(r)} must match ${REQUIREMENT_REF.source}`);
+        }
+        if (meta.requirements.includes(r as string)) fail("trace-id", `${where}: requirement ${r} is listed twice`);
+        meta.requirements.push(r as string);
+      }
+    }
+    if (o.description !== undefined) {
+      if (typeof o.description !== "string") fail("schema", `${where}: description must be a string`);
+      meta.description = o.description as string;
+    }
+    return meta;
   };
   const intLit = (v: unknown, where: string): bigint => {
     if (typeof v === "number" && Number.isSafeInteger(v)) return BigInt(v);
@@ -311,7 +353,8 @@ export function specFromDocument(file: string, raw: unknown): Spec {
   (rawTransitions as unknown[]).forEach((item, index) => {
     const where = `transition ${index}`;
     const tr = obj(item, where);
-    keys(tr, ["on", "when", "set", "priority"], where);
+    keys(tr, ["on", "when", "set", "priority", ...META_KEYS], where);
+    const meta = traceMeta(tr, where);
     const on = typeof tr.on === "string" ? tr.on : String(tr.on);
     const ev = eventByName.get(on);
     if (!ev) fail("no-unknown-names", `${where} uses undeclared event "${on}"`);
@@ -345,7 +388,7 @@ export function specFromDocument(file: string, raw: unknown): Spec {
       }
       set.push({ field: target, src, expr });
     }
-    transitions.push({ index, event: on, priority, when: { src: whenSrc, expr: when }, set });
+    transitions.push({ index, event: on, priority, when: { src: whenSrc, expr: when }, set, ...meta });
   });
 
   // Invariants: state only, no event parameters
@@ -355,16 +398,17 @@ export function specFromDocument(file: string, raw: unknown): Spec {
   if (!Array.isArray(rawInvariants)) fail("schema", "invariants must be a list");
   for (const item of rawInvariants as unknown[]) {
     const inv = obj(item, "invariant");
-    keys(inv, ["name", "expr"], "invariant");
+    keys(inv, ["name", "expr", ...META_KEYS], "invariant");
     if (typeof inv.name !== "string") fail("schema", "invariant needs a name");
     const iname = inv.name as string;
     ident(iname, `invariant ${iname}`);
     if (invariantNames.has(iname)) fail("name-collision", `invariant ${iname} is declared twice`);
     invariantNames.add(iname);
+    const meta = traceMeta(inv, `invariant ${iname}`);
     const src = String(inv.expr);
     const expr = compile(src, envFor(), `invariant ${iname}`);
     if (expr.type !== "bool") fail("when-bool", `invariant ${iname} must be bool, found ${expr.type}`);
-    invariants.push({ name: iname, src, expr });
+    invariants.push({ name: iname, src, expr, ...meta });
   }
 
   // Bounds: checker limits only

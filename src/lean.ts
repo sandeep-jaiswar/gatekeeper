@@ -67,6 +67,17 @@ export interface Ir {
   cPrefix: string;
   cStateSlots: number;
   cMaxParams: number;
+  // Traceability metadata; it only adds doc comments to the generated Lean (not part of abiVersion).
+  metadata?: IrMetadata;
+}
+export interface IrMetaEntry {
+  id?: string;
+  requirements: string[];
+  description?: string;
+}
+export interface IrMetadata {
+  transitions: ({ index: number } & IrMetaEntry)[];
+  invariants: ({ name: string } & IrMetaEntry)[];
 }
 
 // One proof obligation emitted into Proofs.lean. `line`..`endLine` locate it in that file, so a Lean
@@ -155,6 +166,26 @@ export function generateLean(input: string | Ir): LeanOutput {
   const M = ir.cMaxParams;
   const fieldByName = new Map(fields.map((f) => [f.name, f]));
   const obligations: Obligation[] = [];
+
+  // ---- traceability doc comments: emitted only when the IR carries metadata ----
+  const metaT = new Map((ir.metadata?.transitions ?? []).map((m) => [m.index, m]));
+  const metaI = new Map((ir.metadata?.invariants ?? []).map((m) => [m.name, m]));
+  const hasMeta = ir.metadata !== undefined;
+  // Text inside a Lean doc comment: one line, and never a comment delimiter.
+  const docText = (x: string): string => x.replace(/\s+/g, " ").replace(/-\//g, "- /").replace(/\/-/g, "/ -").trim();
+  const traceLabel = (fallback: string, m?: IrMetaEntry): string =>
+    `${m?.id ? `\`${docText(m.id)}\`` : fallback}${m && m.requirements.length ? ` [${m.requirements.map(docText).join(", ")}]` : ""}`;
+  const tLabel = (t: IrTransition): string => traceLabel(`transition ${t.index} (${t.event})`, metaT.get(t.index));
+  const iLabel = (inv: IrInvariant): string => traceLabel(`invariant ${inv.name}`, metaI.get(inv.name));
+  const itemDoc = (head: string, m?: IrMetaEntry): string => {
+    if (!m) return "";
+    const parts = [head];
+    if (m.id) parts.push(`Id: \`${docText(m.id)}\`.`);
+    if (m.requirements.length) parts.push(`Requirements: ${m.requirements.map(docText).join(", ")}.`);
+    if (m.description) parts.push(docText(m.description));
+    return `/-- ${parts.join(" ")} -/\n`;
+  };
+  const theoremDoc = (text: string): string => (hasMeta ? `/-- ${text} -/\n` : "");
 
   const leanType = (t: IrType, enumName?: string): string => {
     if (t === "int") return "Int";
@@ -284,7 +315,9 @@ export function generateLean(input: string | Ir): LeanOutput {
       if (!fieldByName.has(s.field)) throw new Error(`set target ${s.field} is not a field`);
       return `${lid(s.field)} := ${translate(s.expr)}`;
     });
-    defs.push(`def guard_t${t.index} (${ST} : Machine)${binders(ev)} : Bool :=\n  ${translate(t.when)}\n`);
+    defs.push(
+      `${itemDoc(`Guard of transition ${t.index} (${t.event}).`, metaT.get(t.index))}def guard_t${t.index} (${ST} : Machine)${binders(ev)} : Bool :=\n  ${translate(t.when)}\n`,
+    );
     defs.push(
       `def effect_t${t.index} (${ST} : Machine)${binders(ev)} : Machine :=\n  ${sets.length ? `{ ${ST} with ${sets.join(", ")} }` : ST}\n`,
     );
@@ -356,7 +389,7 @@ ${conflictArms.length ? conflictArms.join("\n") : "  | _ => false"}
 def boundsHold (${ST} : Machine) : Bool :=
   ${boundsExpr}
 
-${ir.invariants.map((inv, i) => `def ${invNames[i]} (${ST} : Machine) : Bool :=\n  ${translate(inv.expr)}\n`).join("\n")}
+${ir.invariants.map((inv, i) => `${itemDoc(`Invariant ${inv.name}.`, metaI.get(inv.name))}def ${invNames[i]} (${ST} : Machine) : Bool :=\n  ${translate(inv.expr)}\n`).join("\n")}
 -- Bounds and declared invariants. Every reachable state satisfies it.
 def invariantHolds (${ST} : Machine) : Bool :=
   boundsHold ${ST}${invNames.map((n) => ` && ${n} ${ST}`).join("")}
@@ -374,7 +407,8 @@ end Gatekeeper.${mod}
   pushBlock(
     `-- ${DO_NOT_EDIT}\nimport Gatekeeper.${mod}.Model\n\nset_option linter.unusedSimpArgs false\n\nnamespace Gatekeeper.${mod}\n`,
   );
-  pushBlock(`theorem initial_holds : invariantHolds initial = true := by\n  decide\n`, {
+  const invTrace = ir.invariants.length ? ir.invariants.map(iLabel).join("; ") : "none declared";
+  pushBlock(`${theoremDoc(`The initial state satisfies the bounds and every invariant. Invariants: ${invTrace}.`)}theorem initial_holds : invariantHolds initial = true := by\n  decide\n`, {
     id: "initial_holds",
     kind: "initial",
     goal: "the initial state satisfies the bounds and every invariant: invariantHolds initial = true",
@@ -403,8 +437,11 @@ end Gatekeeper.${mod}
       `  all_goals (repeat' split at hs)`,
       `  all_goals (cases hs <;> simp_all [${simpList(ts.flatMap((t) => [`guard_t${t.index}`, `effect_t${t.index}`]))}] <;> omega)`,
     ].join("\n");
+    const doc = theoremDoc(
+      `Event ${ev.name} keeps every invariant. Transitions: ${ts.length ? ts.map(tLabel).join("; ") : "none"}. Invariants: ${invTrace}.`,
+    );
     pushBlock(
-      `theorem ${name} (${ST} ${ST}' : Machine)${binders(ev)} (h : invariantHolds ${ST} = true)\n    (hs : step ${ST} (Event.${lid(ev.name)}${args(ev)}) = Result.applied ${ST}') :\n    invariantHolds ${ST}' = true := by\n${tactic}\n`,
+      `${doc}theorem ${name} (${ST} ${ST}' : Machine)${binders(ev)} (h : invariantHolds ${ST} = true)\n    (hs : step ${ST} (Event.${lid(ev.name)}${args(ev)}) = Result.applied ${ST}') :\n    invariantHolds ${ST}' = true := by\n${tactic}\n`,
       { id: name, kind: "preserve", goal },
     );
   }
@@ -418,8 +455,9 @@ end Gatekeeper.${mod}
         ...caseSplit(ev),
         `  all_goals (simp_all [guard_t${a.index}, guard_t${b.index}] <;> omega)`,
       ].join("\n");
+      const doc = theoremDoc(`Equal-priority transitions of ${ev.name} never both apply: ${tLabel(a)}; ${tLabel(b)}.`);
       pushBlock(
-        `theorem ${name} (${ST} : Machine)${binders(ev)} :\n    (guard_t${a.index} ${ST}${args(ev)} && guard_t${b.index} ${ST}${args(ev)}) = false := by\n${tactic}\n`,
+        `${doc}theorem ${name} (${ST} : Machine)${binders(ev)} :\n    (guard_t${a.index} ${ST}${args(ev)} && guard_t${b.index} ${ST}${args(ev)}) = false := by\n${tactic}\n`,
         { id: name, kind: "disjoint", goal },
       );
     }

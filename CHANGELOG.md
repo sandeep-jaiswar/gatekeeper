@@ -21,4 +21,9 @@ The first release.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
+- **Traceability:** optional `id`, `requirements` and `description` on transitions and invariants (additive
+  to spec format 1; ids must be unique and well formed). They are carried in the IR as `metadata` (excluded from
+  `abiVersion`), written as doc comments on the generated Lean, listed in the `check`, `report` and `test` JSON
+  and JUnit reports, and joined with proof status and test counts by `gatekeeper trace-matrix`
+  (Markdown, CSV or JSON).
 - **License:** Apache-2.0.

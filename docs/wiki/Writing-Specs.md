@@ -98,6 +98,7 @@ and the tests check that your code rejects it too.
 | `when` | required: a bool expression over fields, the event's parameters and enum members (`true` for always) |
 | `set` | new values for some fields; fields not listed keep their value |
 | `priority` | optional, default 0; lower wins when several transitions of the event are enabled |
+| `id`, `requirements`, `description` | optional traceability keys, see [[Traceability]] |
 
 Semantics of one step:
 
@@ -116,6 +117,9 @@ The order in which transitions are written does not matter; only `priority` does
 Named bool expressions that must hold in every reachable state. They are what the proofs are about, and the
 most valuable part of the spec. Write the rules the business actually cares about: "never paid without
 approval", "a refund never exceeds the charge", "at most 3 retries".
+
+Besides `name` and `expr`, an invariant may carry the optional `id`, `requirements` and `description` keys that
+link it to your requirements; see [[Traceability]].
 
 ### `bounds`
 
