@@ -102,9 +102,11 @@ function intFlag(args: string[], name: string, fallback: number): number {
 // Summarises whether the check was exhaustive or sampled, in one line.
 function coverageText(r: CheckResult): string {
   const parts: string[] = [];
-  if (r.sampled.length === 0) parts.push("exhaustive over all parameter values");
-  else parts.push(`sampled: ${r.sampled.map((s) => `${s.event} ${s.sampled} of ${s.total} values`).join("; ")}`);
+  if (r.sampled.length === 0 && !r.depthLimited) parts.push("exhaustive over all parameter values");
+  else if (r.sampled.length === 0) parts.push("all parameter values covered at each state explored");
+  if (r.sampled.length > 0) parts.push(`sampled: ${r.sampled.map((s) => `${s.event} ${s.sampled} of ${s.total} values`).join("; ")}`);
   if (r.truncated) parts.push("truncated at maxTraces, not exhaustive over states");
+  if (r.depthLimited) parts.push(`stopped at depth ${r.depth} with states unexplored, not exhaustive over states`);
   return parts.join(", ");
 }
 

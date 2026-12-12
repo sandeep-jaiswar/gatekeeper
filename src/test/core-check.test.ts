@@ -54,3 +54,12 @@ test("the depth option bounds exploration", () => {
   assert.equal(deep.statesExplored, 3);
   assert.equal(shallow.depth, 0);
 });
+
+test("a depth bound that stops the search is not reported as exhaustive", () => {
+  // person-lifecycle has successors beyond depth 1, so a depth-1 search stops with states still unexpanded.
+  const shallow = check(loadSpec(personPath), { depth: 1 });
+  assert.equal(shallow.ok, true);
+  assert.equal(shallow.depthLimited, true);
+  assert.equal(shallow.exhaustive, false, "states remain unexpanded at the depth bound, so the result must not claim exhaustive");
+  assert.equal(check(loadSpec(personPath), { depth: 50 }).exhaustive, true, "with room to finish, it is exhaustive again");
+});

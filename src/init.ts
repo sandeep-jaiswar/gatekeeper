@@ -51,7 +51,7 @@ invariants:
   - name: only_open_tickets_lack_an_assignee
     expr: status == OPEN || assigned
 
-bounds: { depth: 6, maxTraces: 20000 }
+bounds: { depth: 16, maxTraces: 20000 }
 `;
 
 export interface InitResult {
