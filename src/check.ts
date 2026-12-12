@@ -35,6 +35,8 @@ export interface CheckResult {
   depth: number;
   exhaustive: boolean;
   truncated: boolean;
+  // True when the depth bound stopped the search with reached states still unexpanded.
+  depthLimited: boolean;
   sampled: SampledEvent[];
   violation?: Violation;
   // How often each transition (by index) applied during the exploration. A transition that never
@@ -87,6 +89,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
       depth,
       exhaustive: false,
       truncated: false,
+      depthLimited: false,
       sampled,
       fired,
       violation: { kind: "invariant", invariant: bad0, message: `initial state violates ${bad0}`, trace: [], state: init },
@@ -115,6 +118,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
                 depth,
                 exhaustive: false,
                 truncated,
+                depthLimited: false,
                 sampled,
                 fired,
                 violation: {
@@ -144,6 +148,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
               depth,
               exhaustive: false,
               truncated,
+              depthLimited: false,
               sampled,
               fired,
               violation: { kind: "invariant", invariant: bad, message: `invariant ${bad} violated`, trace, state: r.next },
@@ -158,12 +163,16 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
     frontier = next;
   }
 
+  // The frontier is empty only when every reached state was expanded. If the depth bound stopped the search
+  // while states were still waiting to be expanded, the search is incomplete and must not claim exhaustiveness.
+  const depthLimited = frontier.length > 0;
   return {
     ok: true,
     statesExplored: seen.size,
     depth,
-    exhaustive: sampled.length === 0 && !truncated,
+    exhaustive: sampled.length === 0 && !truncated && !depthLimited,
     truncated,
+    depthLimited,
     sampled,
     fired,
   };
