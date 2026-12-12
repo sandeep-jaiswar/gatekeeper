@@ -165,7 +165,8 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
 
   // The frontier is empty only when every reached state was expanded. If the depth bound stopped the search
   // while states were still waiting to be expanded, the search is incomplete and must not claim exhaustiveness.
-  const depthLimited = frontier.length > 0;
+  // A state-cap stop (truncated) also leaves a frontier; that is not a depth stop.
+  const depthLimited = !truncated && frontier.length > 0;
   return {
     ok: true,
     statesExplored: seen.size,

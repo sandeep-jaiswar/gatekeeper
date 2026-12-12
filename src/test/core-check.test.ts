@@ -63,3 +63,10 @@ test("a depth bound that stops the search is not reported as exhaustive", () => 
   assert.equal(shallow.exhaustive, false, "states remain unexpanded at the depth bound, so the result must not claim exhaustive");
   assert.equal(check(loadSpec(personPath), { depth: 50 }).exhaustive, true, "with room to finish, it is exhaustive again");
 });
+
+test("a state-cap stop is truncated, not depth-limited", () => {
+  const r = check(loadSpec(personPath), { depth: 50, maxStates: 2 });
+  assert.equal(r.truncated, true);
+  assert.equal(r.depthLimited, false, "the search stopped at the state cap, not at the depth bound");
+  assert.equal(r.exhaustive, false);
+});
