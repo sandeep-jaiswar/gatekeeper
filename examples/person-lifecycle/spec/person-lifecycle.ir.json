@@ -170,5 +170,8 @@
   },
   "cPrefix": "gk_person_lifecycle",
   "cStateSlots": 1,
-  "cMaxParams": 0
+  "cMaxParams": 0,
+  "source": {
+    "specSha256": "16322d5b9f09439017c923d12070e465b5af4742880081ef9062172a69631832"
+  }
 }

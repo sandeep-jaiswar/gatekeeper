@@ -15,6 +15,7 @@ import java.util.List;
  */
 public final class GatekeeperPlugin implements Plugin<Project> {
     static final String GENERATE_TASK = "gatekeeperGenerate";
+    static final String VERIFY_TASK = "gatekeeperVerify";
 
     @Override
     public void apply(Project project) {
@@ -42,6 +43,26 @@ public final class GatekeeperPlugin implements Plugin<Project> {
         test.getJava().srcDir(generate.flatMap(GenerateTask::getTestOutput));
         test.getResources().srcDir(generate.flatMap(GenerateTask::getTestResourcesOutput));
         project.getTasks().named("compileJava", t -> t.dependsOn(generate));
+
+        // The verify task reads the generated outputs, so it runs after generation. It needs compiled classes only
+        // when a native directory is set, which is when the classpath becomes an input.
+        TaskProvider<VerifyTask> verify = project.getTasks().register(VERIFY_TASK, VerifyTask.class, t -> {
+            t.setGroup("gatekeeper");
+            t.setDescription("Fails when the spec, IR, generated binding or native library have drifted apart.");
+            t.getSpec().set(ext.getSpec());
+            t.getIr().set(ext.getIr());
+            t.getJavaPackage().set(ext.getJavaPackage());
+            t.getModel().set(ext.getModel());
+            t.getNativeLibrary().set(ext.getNativeLibrary());
+            t.getTraces().set(ext.getTraces());
+            t.getJavaOutput().set(generate.flatMap(GenerateTask::getJavaOutput));
+            t.getNativeOutput().set(generate.flatMap(GenerateTask::getNativeOutput));
+            t.getNativeDir().set(ext.getNativeDir());
+            t.getRuntimeClasspath().from(project.provider(() -> ext.getNativeDir().isPresent()
+                    ? main.getRuntimeClasspath()
+                    : project.files()));
+        });
+        project.getTasks().named("check", t -> t.dependsOn(verify));
 
         project.getTasks().named("processResources", ProcessResources.class, pr ->
                 pr.from(project.provider(() -> ext.getNativeDir().isPresent()

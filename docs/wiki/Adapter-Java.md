@@ -111,6 +111,43 @@ Requirements and limits:
   of the same size under the same JNI library would not be copied again: delete the cache directory after
   changing the runtime.
 
+## Catching drift: `verify`
+
+The generated binding is only correct while the spec, its IR, the generated sources and the native library describe
+the same rules. The `verify` goal checks all three and fails the build with the step to rerun when they disagree.
+
+- **Spec digest.** `gatekeeper ir` records the SHA-256 of the spec file in the IR (`source.specSha256`). Editing the
+  spec without regenerating the IR fails verification. The digest is excluded from `abiVersion`, so reformatting a
+  spec does not change the ABI. Changing a rule does.
+- **Generated sources.** Verification regenerates the binding into a scratch directory and compares it with what is
+  on disk. A file that is missing or out of date fails the build.
+- **Native library.** When `nativeLibraryDirectory` (Maven) or `nativeDir` (Gradle) is set, the generated bridge
+  runs in a child JVM with that directory on `java.library.path`. It loads the library exactly as the service does,
+  so a missing library, or one whose ABI version differs from the IR, fails the build. When the directory is not set,
+  this check is skipped with a warning.
+
+Maven, in a project that already uses the `generate` goal:
+
+```xml
+<configuration>
+  <ir>${project.basedir}/gatekeeper/counter.ir.json</ir>
+  <spec>${project.basedir}/spec/counter.yaml</spec>
+  <nativeLibraryDirectory>${project.basedir}/native</nativeLibraryDirectory>
+</configuration>
+<executions>
+  <execution>
+    <id>verify</id>
+    <goals><goal>verify</goal></goals>
+  </execution>
+</executions>
+```
+
+Gradle, in the `gatekeeper { }` block: set `spec.set(file("spec/counter.yaml"))` and, for the native check,
+`nativeDir.set(file("native"))`. The `gatekeeperVerify` task runs as part of `check`.
+
+When verification reports a changed spec, run `gatekeeper ir <spec> --out <ir>` and build again. A stale generated
+file is reported, and the next build's generate step rewrites it.
+
 ## JUnit conformance test versus `gatekeeper test`
 
 They complement each other:

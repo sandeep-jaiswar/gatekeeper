@@ -462,6 +462,16 @@ final class JavaSources {
                         return name + "-" + cpu;
                     }
 
+                    /**
+                     * Entry point for the build's verify goal: loads the library exactly as the service does, so a
+                     * missing or mismatched library fails here. Exits normally only when the library loads and its
+                     * ABI version matches the IR.
+                     */
+                    public static void main(String[] args) {
+                        load();
+                        System.out.println("gatekeeper: " + LIBRARY + " loads with ABI 0x" + Long.toHexString(ABI_VERSION));
+                    }
+
                     private static native int nativeAbiVersion();
 
                     private static native int nativeInit();

@@ -18,6 +18,12 @@ public abstract class GatekeeperExtension {
     /** The spec IR JSON, produced by {@code gatekeeper ir <spec> --out <file>}. Required. */
     public abstract RegularFileProperty getIr();
 
+    /**
+     * The spec file the IR was generated from. Required by the verify task, which compares its digest with the one
+     * the IR records.
+     */
+    public abstract RegularFileProperty getSpec();
+
     /** Package for the generated API. */
     public abstract Property<String> getJavaPackage();
 

@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # CMake on Windows cannot read Git Bash's /d/a/... paths, so directories are passed in their native form there (pwd -W).
-dirof() { (cd "$1" && case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) pwd -W ;; *) pwd ;; esac); }
+dirof() { (cd "$1" && case "$(uname -s)" in MINGW*|MSYS*) pwd -W ;; CYGWIN*) cygpath -m "$(pwd)" ;; *) pwd ;; esac); }
 here="$(dirof "$(dirname "$0")")"
 repo="$(dirof "$here/..")"
 glue="${1:?usage: build-jni.sh <jni-glue.c> <build-dir>}"

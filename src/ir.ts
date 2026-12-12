@@ -30,6 +30,14 @@ export interface IRDocument {
   // some. It does NOT take part in abiVersion: it documents the rules, it does not change their behaviour,
   // so tagging a rule with a requirement never invalidates a built oracle or a generated binding.
   metadata?: IRMetadata;
+  // Where the IR came from: the SHA-256 of the spec file it was built from. Lets a build detect a spec that
+  // changed after its IR was generated. Like metadata it is excluded from abiVersion: it names the source, it
+  // does not change behaviour, so a reformatted spec with the same rules keeps its ABI.
+  source?: IRSource;
+}
+
+export interface IRSource {
+  specSha256: string;
 }
 
 export interface IRMetaEntry {
@@ -74,10 +82,10 @@ export function canonicalJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-// First 32 bits of SHA-256 over the canonical JSON of everything except abiVersion and metadata, read
-// big-endian. Metadata is excluded explicitly: it carries no behaviour (see IRDocument.metadata).
+// First 32 bits of SHA-256 over the canonical JSON of everything except abiVersion, metadata and source, read
+// big-endian. Metadata and source are excluded explicitly: they carry no behaviour (see IRDocument).
 export function abiVersionOf(content: Omit<IRDocument, "abiVersion">): number {
-  const { metadata: _metadata, ...behaviour } = content;
+  const { metadata: _metadata, source: _source, ...behaviour } = content;
   return createHash("sha256").update(canonicalJson(behaviour)).digest().readUInt32BE(0);
 }
 
@@ -103,7 +111,8 @@ export function metadataOf(spec: Spec): IRMetadata | undefined {
   return transitions.length || invariants.length ? { transitions, invariants } : undefined;
 }
 
-export function buildIR(spec: Spec): IRDocument {
+// source is the digest of the spec file, when the caller read it; buildIR cannot compute it from the parsed spec.
+export function buildIR(spec: Spec, source?: IRSource): IRDocument {
   const fields = spec.fields.map((f) => {
     const range = slotRange(spec, f.type);
     if (f.type.kind === "enum") {
@@ -172,9 +181,10 @@ export function buildIR(spec: Spec): IRDocument {
     abiVersion: abiVersionOf(content as Omit<IRDocument, "abiVersion">),
     ...rest,
     ...(metadata ? { metadata } : {}),
+    ...(source ? { source } : {}),
   } as IRDocument;
 }
 
-export function irJson(spec: Spec): string {
-  return JSON.stringify(buildIR(spec), null, 2) + "\n";
+export function irJson(spec: Spec, source?: IRSource): string {
+  return JSON.stringify(buildIR(spec, source), null, 2) + "\n";
 }
