@@ -97,6 +97,10 @@ final class JavaSources {
             import java.io.IOException;
             import java.io.InputStream;
             import java.io.UncheckedIOException;
+            import java.nio.charset.StandardCharsets;
+            import java.net.JarURLConnection;
+            import java.net.URL;
+            import java.net.URLConnection;
             import java.nio.file.Files;
             import java.nio.file.Path;
             import java.nio.file.StandardCopyOption;
@@ -106,6 +110,8 @@ final class JavaSources {
             import java.util.Comparator;
             import java.util.HexFormat;
             import java.util.List;
+            import java.util.jar.JarEntry;
+            import java.util.zip.CRC32;
             import java.util.Locale;
             import java.util.stream.Stream;
 
@@ -359,57 +365,94 @@ final class JavaSources {
                      * every file is present at its bundled size. Otherwise the files are copied into a temporary directory
                      * and moved into place, so a concurrent JVM never sees a partial copy.
                      */
+                    /**
+                     * Copies the bundled libraries into a cache directory keyed by their fingerprint, then loads them in
+                     * order. The fingerprint covers every bundled file (name, length and CRC), so a changed runtime gets a
+                     * new directory and a stale entry is never reused. A directory becomes visible only by one atomic
+                     * move from a private temporary directory, so two JVMs starting together never see a partial copy.
+                     */
                     private static void loadBundled(String dir, String file) {
                         ClassLoader cl = {{bridge}}.class.getClassLoader();
                         List<String> names = new ArrayList<>(List.of(runtimeLibraries()));
                         names.add(file);
-                        Path root = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native",
-                                LIBRARY + "-" + digest(readBundled(cl, dir + file)));
+                        Path base = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native");
+                        Path root = base.resolve(LIBRARY + "-" + fingerprint(cl, dir, names));
                         try {
-                            if (!cached(root, cl, dir, names)) {
-                                Files.createDirectories(root.getParent());
-                                Path tmp = Files.createTempDirectory(root.getParent(), root.getFileName() + ".tmp");
-                                try {
-                                    for (String n : names) copyBundled(cl, dir + n, tmp.resolve(n));
-                                    if (Files.exists(root)) deleteTree(root); // the check above found this entry damaged
-                                    try {
-                                        Files.move(tmp, root, StandardCopyOption.ATOMIC_MOVE);
-                                    } catch (IOException raced) {
-                                        // Another JVM moved a complete copy into place first; checked below.
-                                    }
-                                } finally {
-                                    deleteTree(tmp);
-                                }
-                                if (!cached(root, cl, dir, names)) {
-                                    throw new IllegalStateException("gatekeeper native cache " + root + " is incomplete");
-                                }
-                            }
+                            if (!complete(root, cl, dir, names)) populate(base, root, cl, dir, names);
+                            removeOtherVersions(base, root);
                         } catch (IOException e) {
                             throw new UncheckedIOException("cannot cache the bundled native libraries in " + root, e);
                         }
                         for (String n : names) System.load(root.resolve(n).toAbsolutePath().toString());
                     }
 
-                    private static boolean cached(Path root, ClassLoader cl, String dir, List<String> names) throws IOException {
+                    private static void populate(Path base, Path root, ClassLoader cl, String dir, List<String> names)
+                            throws IOException {
+                        Files.createDirectories(base);
+                        Path tmp = Files.createTempDirectory(base, root.getFileName() + ".tmp-");
+                        try {
+                            for (String n : names) copyBundled(cl, dir + n, tmp.resolve(n));
+                            // An incomplete root can only come from outside damage: moves are atomic. Remove it first.
+                            if (Files.exists(root) && !complete(root, cl, dir, names)) deleteTree(root);
+                            try {
+                                Files.move(tmp, root, StandardCopyOption.ATOMIC_MOVE);
+                            } catch (IOException raced) {
+                                // Another JVM moved its complete copy into place first. It is checked below.
+                            }
+                        } finally {
+                            deleteTree(tmp);
+                        }
+                        if (!complete(root, cl, dir, names)) {
+                            throw new IllegalStateException("gatekeeper native cache " + root + " is incomplete");
+                        }
+                    }
+
+                    /** True when every file is present with the length of its bundled copy. */
+                    private static boolean complete(Path root, ClassLoader cl, String dir, List<String> names) throws IOException {
                         for (String n : names) {
                             Path p = root.resolve(n);
-                            if (!Files.isRegularFile(p) || Files.size(p) != bundledSize(cl, dir + n)) return false;
+                            if (!Files.isRegularFile(p) || Files.size(p) != signature(cl, dir + n)[0]) return false;
                         }
                         return true;
                     }
 
-                    private static long bundledSize(ClassLoader cl, String resource) {
+                    /** SHA-256 over each bundled file's name, length and CRC-32, as a 32-character hex string. */
+                    private static String fingerprint(ClassLoader cl, String dir, List<String> names) {
                         try {
-                            return cl.getResource(resource).openConnection().getContentLengthLong();
-                        } catch (IOException e) {
-                            throw new UncheckedIOException("cannot read the size of " + resource, e);
+                            MessageDigest md = MessageDigest.getInstance("SHA-256");
+                            for (String n : names) {
+                                long[] sig = signature(cl, dir + n);
+                                md.update((n + ":" + sig[0] + ":" + sig[1] + "\\n").getBytes(StandardCharsets.UTF_8));
+                            }
+                            return HexFormat.of().formatHex(md.digest()).substring(0, 32);
+                        } catch (NoSuchAlgorithmException e) {
+                            throw new IllegalStateException("SHA-256 is not available", e);
                         }
                     }
 
-                    private static byte[] readBundled(ClassLoader cl, String resource) {
-                        try (InputStream in = cl.getResourceAsStream(resource)) {
-                            if (in == null) throw new IllegalStateException("missing bundled " + resource);
-                            return in.readAllBytes();
+                    /**
+                     * {length, CRC-32} of a bundled resource. A jar entry carries both, so nothing is read; a resource
+                     * from a directory is read once to compute them.
+                     */
+                    private static long[] signature(ClassLoader cl, String resource) {
+                        URL url = cl.getResource(resource);
+                        if (url == null) throw new IllegalStateException("missing bundled " + resource);
+                        try {
+                            URLConnection c = url.openConnection();
+                            if (c instanceof JarURLConnection j) {
+                                JarEntry e = j.getJarEntry();
+                                if (e.getSize() >= 0 && e.getCrc() >= 0) return new long[] {e.getSize(), e.getCrc()};
+                            }
+                            CRC32 crc = new CRC32();
+                            long length = 0;
+                            try (InputStream in = c.getInputStream()) {
+                                byte[] buf = new byte[1 << 16];
+                                for (int r; (r = in.read(buf)) >= 0; ) {
+                                    crc.update(buf, 0, r);
+                                    length += r;
+                                }
+                            }
+                            return new long[] {length, crc.getValue()};
                         } catch (IOException e) {
                             throw new UncheckedIOException("cannot read " + resource, e);
                         }
@@ -422,11 +465,25 @@ final class JavaSources {
                         }
                     }
 
-                    private static String digest(byte[] bytes) {
-                        try {
-                            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0, 16);
-                        } catch (NoSuchAlgorithmException e) {
-                            throw new IllegalStateException("SHA-256 is not available", e);
+                    /**
+                     * Best-effort cleanup: removes cache entries of other versions of this library and abandoned temporary
+                     * directories older than an hour. A runtime another JVM still has loaded may not delete on Windows;
+                     * that is ignored, and the next start removes it.
+                     */
+                    private static void removeOtherVersions(Path base, Path keep) throws IOException {
+                        if (!Files.isDirectory(base)) return;
+                        String prefix = keep.getFileName().toString().substring(0, keep.getFileName().toString().indexOf('-') + 1);
+                        long hourAgo = System.currentTimeMillis() - 3_600_000L;
+                        try (Stream<Path> entries = Files.list(base)) {
+                            for (Path p : entries.toList()) {
+                                if (p.equals(keep)) continue;
+                                String name = p.getFileName().toString();
+                                if (name.startsWith(prefix) && !name.contains(".tmp-")) {
+                                    deleteTree(p);
+                                } else if (name.contains(".tmp-") && Files.getLastModifiedTime(p).toMillis() < hourAgo) {
+                                    deleteTree(p);
+                                }
+                            }
                         }
                     }
 

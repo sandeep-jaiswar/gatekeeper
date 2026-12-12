@@ -105,11 +105,14 @@ Requirements and limits:
 - Bundled natives are checked on Linux x64, macOS and Windows x64 by `examples/java-counter/native-bundle-check.sh`
   in CI. Each platform's runtime files are the ones the native build copies beside the JNI library: Windows has
   four DLLs (`libleanshared_1`, `libleanshared_2`, `libleanshared`, `libInit_shared`), macOS has two dylibs, Linux one.
-- The cache is never cleaned up automatically. Delete `gatekeeper-native` in the temporary directory to reclaim
-  space; the next start copies the runtime again.
-- The runtime is about 240 MB per platform. The cache check compares sizes, not contents, so a different runtime
-  of the same size under the same JNI library would not be copied again: delete the cache directory after
-  changing the runtime.
+- The bundled libraries are copied to `gatekeeper-native` in the temporary directory, into a directory named by a
+  fingerprint of every bundled file (name, length and CRC-32). A changed runtime, even one of the same size, gets a
+  new directory, so a stale copy is never loaded. Each copy is built in a private temporary directory and moved into
+  place with one atomic rename, so concurrent JVMs never load a partial copy.
+- Starting a JVM removes cache directories of other versions of the same library, and temporary directories older than
+  an hour. A runtime another JVM still has loaded may not be removable on Windows; it is removed by a later start.
+- The runtime is about 240 MB per platform. The fingerprint is read from the jar's entries, so a warm start copies
+  nothing. The cache check compares file lengths, so a copy damaged in place with the same length is not detected.
 
 ## Catching drift: `verify`
 
