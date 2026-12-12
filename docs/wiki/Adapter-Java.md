@@ -102,8 +102,9 @@ Requirements and limits:
 
 - JDK 21 or later. The native calls use JNI, which works on every JDK from 21 on. The FFM backend for JDK 22+
   is not built yet.
-- Bundled natives are checked on Linux x64 only, by `examples/java-counter/native-bundle-check.sh` in CI. macOS
-  and Windows bundles are built by the plugins but not yet tested in CI.
+- Bundled natives are checked on Linux x64, macOS and Windows x64 by `examples/java-counter/native-bundle-check.sh`
+  in CI. Each platform's runtime files are the ones the native build copies beside the JNI library: Windows has
+  four DLLs (`libleanshared_1`, `libleanshared_2`, `libleanshared`, `libInit_shared`), macOS has two dylibs, Linux one.
 - The cache is never cleaned up automatically. Delete `gatekeeper-native` in the temporary directory to reclaim
   space; the next start copies the runtime again.
 - The runtime is about 240 MB per platform. The cache check compares sizes, not contents, so a different runtime
