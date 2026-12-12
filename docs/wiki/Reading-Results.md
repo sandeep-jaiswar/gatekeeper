@@ -239,3 +239,8 @@ the diagnoses and the timings (`timing.totalMs`, `timing.modules`, `timing.theor
 | `--json out.json` | totals, coverage, uncovered transitions, every failure with its counterexample | bots, custom reports, audits |
 | `--html out.html` | one self-contained page (inline CSS, no scripts): summary, every case, counterexamples step by step with the differing state outlined, per-transition coverage | people: open it from the CI artifacts |
 | `--save-counterexamples <dir>` | minimal counterexamples as trace files | regression tests |
+
+When the spec carries ids and requirements ([[Traceability]]), the JSON and JUnit reports of `check`, `report`
+and `test` also list them: the JSON has a `traceability` section with, for each transition and invariant, its
+`id`, `requirements`, and how many passing cases and steps exercised it; each JUnit test case has `transition`,
+`invariant` and `requirement` properties. `gatekeeper trace-matrix` joins them with the proof status.

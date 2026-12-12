@@ -98,6 +98,7 @@ export function specFromIr(ir: Ir, file = `${ir.spec}.ir.json`): Spec {
       index: t.index,
       event: t.event,
       priority: t.priority,
+      requirements: [],
       when: { src: exprText(when), expr: when },
       set: t.set.map((s) => {
         const expr = exprOf(s.expr);
@@ -114,7 +115,7 @@ export function specFromIr(ir: Ir, file = `${ir.spec}.ir.json`): Spec {
     transitions,
     invariants: ir.invariants.map((i) => {
       const expr = exprOf(i.expr);
-      return { name: i.name, src: exprText(expr), expr };
+      return { name: i.name, src: exprText(expr), expr, requirements: [] };
     }),
     bounds: { depth: Number(ir.bounds?.depth ?? 10), maxTraces: Number(ir.bounds?.maxTraces ?? 10000) },
     notes: [],

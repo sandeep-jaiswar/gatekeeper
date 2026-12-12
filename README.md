@@ -53,7 +53,8 @@ Pinning a release, internal mirrors, proxies and a manual install are covered in
 ## Status
 
 - **Core (spec format 1)**: validator, typed expressions, reference interpreter, bounded checker, trace
-  format, IR, `report` (JUnit and JSON transition coverage). `npm test` runs the unit and end-to-end tests.
+  format, IR, `report` (JUnit and JSON transition coverage), and requirement traceability (`id` and
+  `requirements` on rules, `trace-matrix`; see the wiki page Traceability). `npm test` runs the unit and end-to-end tests.
 - **Lean**: generic model and proofs generated from the IR. Obligations are discharged by `lake build`;
   a failing obligation prints its goal and exits 3.
 - **Native**: generic C ABI (`<prefix>_init`, `<prefix>_abi_version`, `<prefix>_step`) built as a shared

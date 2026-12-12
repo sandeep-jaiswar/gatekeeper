@@ -43,6 +43,11 @@ jobs:
           node dist/cli.js replay examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces
           node dist/cli.js report examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces \
             --min-coverage 1 --junit build/person-lifecycle.junit.xml --json build/person-lifecycle.json
+      - name: requirements traceability matrix and reports
+        run: |
+          node dist/cli.js check examples/order-lifecycle/spec/order-lifecycle.yaml --json build/order-check.json --junit build/order-check.junit.xml
+          node dist/cli.js trace-matrix examples/order-lifecycle/spec/order-lifecycle.yaml \
+            --traces examples/order-lifecycle/spec/traces --format md --out build/order-matrix.md
       - name: negative fixtures are rejected with the right rule
         run: |
           for f in spec/invalid/*.yaml; do

@@ -20,6 +20,10 @@ import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./ada
 import { HttpSut, loadHttpConfig } from "./httpsut.js";
 import { COVERAGE_KINDS, exploreTargets, CoverageTracker, metricLines, parseCoverageMins } from "./coverage.js";
 import type { Ir } from "./lean.js";
+import {
+  buildMatrix, checkJson, checkJunit, coverageFromResults, coverageOf, mergeCoverage, matrixCsv, matrixJson, matrixMarkdown,
+  proofStatus, type Coverage,
+} from "./traceability.js";
 
 // Exit codes (docs/plan/09-generic-gate.md).
 const OK = 0;
@@ -44,11 +48,13 @@ function usage(code = USAGE): never {
   gatekeeper doctor                               check that Node, elan and Lean are installed
   gatekeeper --version
   gatekeeper validate <spec.yaml> [--format text|json|github]
-  gatekeeper check    <spec.yaml> [--depth N] [--coverage]
+  gatekeeper check    <spec.yaml> [--depth N] [--coverage] [--junit out.xml] [--json out.json] [--lean lean] [--coverage]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit out.xml] [--json out.json]
                       [--html out.html]
+  gatekeeper trace-matrix <spec.yaml> [--traces <dir>] [--results test.json]... [--lean <dir> [--build]] [--no-check]
+                      [--format md|csv|json] [--out file] [--strict]
   gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
                       [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1] [--min-coverage-<kind> 0..1]
@@ -103,7 +109,7 @@ function coverageText(r: CheckResult): string {
 }
 
 // Runs the bounded check and prints the result. Returns the exit code.
-function runCheck(spec: Spec, depth?: number): number {
+function runCheck(spec: Spec, depth?: number, reports: { junit?: string; json?: string; lean?: string } = {}): number {
   let r: CheckResult;
   try {
     r = check(spec, { depth });
@@ -114,6 +120,8 @@ function runCheck(spec: Spec, depth?: number): number {
     }
     throw e;
   }
+  if (reports.junit) writeOut(reports.junit, checkJunit(spec, r));
+  if (reports.json) writeOut(reports.json, checkJson(spec, r, reports.lean === undefined ? undefined : proofStatus(spec, reports.lean)));
   if (r.violation) {
     const v = r.violation;
     if (v.kind === "bounds" || v.kind === "priority-disjoint") {
@@ -332,6 +340,68 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   return OK;
 }
 
+// `gatekeeper trace-matrix`: requirement -> rule -> proof -> model check -> passing tests, for auditors.
+// Exit 0 normally; with --strict, exit 8 when a requirement is not verified (proved and tested) or a rule names none.
+function runTraceMatrix(spec: Spec, rest: string[]): number {
+  const format = flag(rest, "--format", "md")!;
+  if (!["md", "csv", "json"].includes(format)) {
+    console.error("--format must be md, csv or json");
+    return USAGE;
+  }
+  const sources: string[] = [];
+  let coverage: Coverage = coverageOf(spec, []);
+  let cases = 0;
+  let passed = 0;
+  const traces = flag(rest, "--traces");
+  if (traces) {
+    if (!existsSync(traces)) {
+      console.error(`no such trace directory ${traces}`);
+      return USAGE;
+    }
+    const r = buildReport(spec, traces, 0);
+    coverage = mergeCoverage(coverage, r.traceability);
+    cases += r.traces;
+    passed += r.passed;
+    sources.push(`traces ${traces}`);
+  }
+  for (const file of repeated(rest, "--results")) {
+    try {
+      const x = coverageFromResults(spec, file);
+      coverage = mergeCoverage(coverage, x.coverage);
+      cases += x.cases;
+      passed += x.passed;
+      sources.push(`results ${file}`);
+    } catch (e) {
+      console.error(`cannot use --results ${file}: ${(e as Error).message}`);
+      return USAGE;
+    }
+  }
+  const lean = flag(rest, "--lean");
+  const proof = proofStatus(spec, lean, { build: rest.includes("--build") });
+  let checked: CheckResult | undefined;
+  if (!rest.includes("--no-check")) checked = check(spec);
+  const m = buildMatrix(spec, { proof, check: checked, coverage, tests: { sources, cases, passed, failed: cases - passed } });
+  const text = format === "json" ? matrixJson(m) : format === "csv" ? matrixCsv(m) : matrixMarkdown(m);
+  const out = flag(rest, "--out");
+  if (out) {
+    writeOut(out, text);
+    console.log(`wrote the traceability matrix for ${spec.name} to ${out}`);
+  } else {
+    process.stdout.write(text);
+  }
+  if (rest.includes("--strict")) {
+    const open = m.requirements.filter((r) => r.status !== "verified");
+    if (open.length || m.untraced.length || m.requirements.length === 0) {
+      console.error(
+        `not fully traced: ${open.map((r) => `${r.requirement} (${r.status})`).join(", ") || "no requirements declared"}` +
+          `${m.untraced.length ? `; ${m.untraced.length} rules name no requirement` : ""}`,
+      );
+      return COVERAGE_LOW;
+    }
+  }
+  return OK;
+}
+
 function main(argv: string[]): number | Promise<number> {
   if (argv[0] === "--version" || argv[0] === "-v" || argv[0] === "version") {
     console.log(version());
@@ -434,7 +504,11 @@ function main(argv: string[]): number | Promise<number> {
     }
 
     case "check": {
-      const code = runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
+      const code = runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0), {
+        junit: flag(rest, "--junit"),
+        json: flag(rest, "--json"),
+        lean: flag(rest, "--lean"),
+      });
       if (code === OK && rest.includes("--coverage")) {
         // What a test suite can reach: targets the bounded exploration cannot hit are dead branches or unreachable values.
         const reach = new Set(exploreTargets(spec).paths.keys());
@@ -446,6 +520,9 @@ function main(argv: string[]): number | Promise<number> {
       }
       return code;
     }
+
+    case "trace-matrix":
+      return runTraceMatrix(spec, rest);
 
     case "traces": {
       const out = flag(rest, "--out");
@@ -505,7 +582,7 @@ function main(argv: string[]): number | Promise<number> {
       // Reports go to paths the CI job names; create their folders so a fresh checkout works.
       if (junit) {
         mkdirSync(dirname(junit), { recursive: true });
-        writeFileSync(junit, junitXml(r));
+        writeFileSync(junit, junitXml(r, spec));
       }
       if (json) {
         mkdirSync(dirname(json), { recursive: true });

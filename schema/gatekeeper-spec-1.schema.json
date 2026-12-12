@@ -153,6 +153,9 @@
       "required": ["on", "when"],
       "additionalProperties": false,
       "properties": {
+        "id": { "description": "Optional stable id for traceability; unique across transitions and invariants.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$" },
+        "requirements": { "description": "Requirement references this rule implements.", "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/#-]{0,127}$" } },
+        "description": { "description": "Free text kept with the rule.", "type": "string" },
         "on": { "description": "The event this transition handles.", "$ref": "#/$defs/identifier" },
         "when": { "description": "Guard: a bool expression over fields and the event's parameters.", "$ref": "#/$defs/expression" },
         "set": {
@@ -169,6 +172,9 @@
       "required": ["name", "expr"],
       "additionalProperties": false,
       "properties": {
+        "id": { "description": "Optional stable id for traceability; unique across transitions and invariants.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$" },
+        "requirements": { "description": "Requirement references this rule implements.", "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/#-]{0,127}$" } },
+        "description": { "description": "Free text kept with the rule.", "type": "string" },
         "name": { "description": "A unique name for the invariant.", "$ref": "#/$defs/identifier" },
         "expr": { "description": "A bool expression over fields (not event parameters).", "$ref": "#/$defs/expression" }
       }

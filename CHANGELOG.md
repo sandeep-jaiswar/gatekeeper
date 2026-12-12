@@ -56,4 +56,9 @@ The first release.
   oracle; HTTP needs `baseUrls` or `{{worker}}`), with verdicts, counterexamples and reports identical for any N.
   `--case-timeout` fails a hung case. JSON and JUnit reports carry per-case timings, and the console prints the
   total time and the slowest cases.
+- **Traceability:** optional `id`, `requirements` and `description` on transitions and invariants (additive
+  to spec format 1; ids must be unique and well formed). They are carried in the IR as `metadata` (excluded from
+  `abiVersion`), written as doc comments on the generated Lean, listed in the `check`, `report` and `test` JSON
+  and JUnit reports, and joined with proof status and test counts by `gatekeeper trace-matrix`
+  (Markdown, CSV or JSON).
 - **License:** Apache-2.0.

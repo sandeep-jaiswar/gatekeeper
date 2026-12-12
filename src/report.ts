@@ -10,6 +10,7 @@ import { readTraceFile, Trace, TraceStep } from "./traces.js";
 import type { CaseOutcome, FunctionalResult } from "./functional.js";
 import type { Value } from "./expr.js";
 import { CoverageMins, CoverageTracker, coverageMetrics, exploreTargets, Metric, metricsJson, metricsJunit } from "./coverage.js";
+import { caseProperties, coverageOf, junitProperties, type Coverage } from "./traceability.js";
 
 export interface TraceOutcome {
   file: string;
@@ -42,6 +43,8 @@ export interface ReportResult {
   minCoverage: number;
   coverageOk: boolean;
   outcomes: TraceOutcome[];
+  // Per transition and invariant: ids, requirements and how many passing traces exercised them.
+  traceability: Coverage;
   // Guard, MC/DC, rejection, invariant and value coverage (src/coverage.ts); only --min-coverage-<kind> gates them.
   metrics: Metric[];
   metricsOk: boolean;
@@ -124,6 +127,10 @@ export function buildReport(spec: Spec, traceDir: string, minCoverage: number, m
     minCoverage,
     coverageOk: coverage + 1e-12 >= minCoverage,
     outcomes,
+    traceability: coverageOf(
+      spec,
+      outcomes.map((o) => ({ passed: !o.failure, steps: o.steps, transitions: o.transitions })),
+    ),
     metrics,
     metricsOk: metrics.every((m) => m.ok),
   };
@@ -134,15 +141,14 @@ function xmlEscape(s: string): string {
 }
 
 // JUnit XML: one testcase per trace, plus one for transition coverage against the threshold.
-export function junitXml(r: ReportResult): string {
+export function junitXml(r: ReportResult, spec?: Spec): string {
   const cases: string[] = [];
   for (const o of r.outcomes) {
     const id = `${o.file}:${o.line} ${o.name}`;
-    cases.push(
-      o.failure === undefined
-        ? `    <testcase classname="gatekeeper.${xmlEscape(r.spec)}" name="${xmlEscape(id)}"/>`
-        : `    <testcase classname="gatekeeper.${xmlEscape(r.spec)}" name="${xmlEscape(id)}"><failure message="${xmlEscape(o.failure)}"/></testcase>`,
-    );
+    const props = spec ? junitProperties(caseProperties(spec, o.transitions)) : "";
+    const open = `    <testcase classname="gatekeeper.${xmlEscape(r.spec)}" name="${xmlEscape(id)}"`;
+    const failure = o.failure === undefined ? "" : `<failure message="${xmlEscape(o.failure)}"/>`;
+    cases.push(!props && !failure ? `${open}/>` : `${open}>${props ? `\n${props}\n    ` : ""}${failure}</testcase>`);
   }
   const pct = (r.coverage * 100).toFixed(1);
   const covMsg = `transition coverage ${pct}% (${r.transitionsCovered}/${r.transitionsTotal}), required ${(r.minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ") || "none"}`;
@@ -176,6 +182,7 @@ export function summaryJson(r: ReportResult): string {
       coverageOk: r.coverageOk,
       coverageMeasures: metricsJson(r.metrics),
       failures: r.outcomes.filter((o) => o.failure).map((o) => ({ file: o.file, line: o.line, message: o.failure })),
+      traceability: r.traceability,
     },
     null,
     2,
