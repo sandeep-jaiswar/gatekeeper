@@ -41,35 +41,56 @@ events:
   Reject: {}
 transitions:
   - on: Submit
+    id: TR-ORDER-SUBMIT
+    requirements: [REQ-ORD-001]
+    description: A draft order with a positive quantity is submitted.
     when: status == DRAFT && (qty > 0)
     set:
       orderQty: qty
       status: NEW
   - on: Accept
+    id: TR-ORDER-ACCEPT
+    requirements: [REQ-ORD-002]
     when: status == NEW
     set:
       status: ACCEPTED
   - on: Fill
+    id: TR-ORDER-FILL
+    requirements: [REQ-ORD-003, REQ-ORD-004]
+    description: A fill never exceeds the ordered quantity; the last fill completes the order.
     when: (status == ACCEPTED || status == PARTIALLY_FILLED) && (qty > 0 && filledQty + qty <= orderQty)
     set:
       filledQty: filledQty + qty
       status: "filledQty + qty == orderQty ? FILLED : PARTIALLY_FILLED"
   - on: Cancel
+    id: TR-ORDER-CANCEL
+    requirements: [REQ-ORD-005]
     when: (status == NEW || status == ACCEPTED || status == PARTIALLY_FILLED)
     set:
       status: CANCELLED
   - on: Reject
+    id: TR-ORDER-REJECT
+    requirements: [REQ-ORD-002]
     when: status == NEW
     set:
       status: REJECTED
 invariants:
   - name: filled_within_order
+    id: INV-ORDER-01
+    requirements: [REQ-ORD-003]
+    description: Never more filled than ordered.
     expr: filledQty <= orderQty
   - name: filled_means_complete
+    id: INV-ORDER-02
+    requirements: [REQ-ORD-004]
     expr: status != FILLED || filledQty == orderQty
   - name: partial_means_some_filled
+    id: INV-ORDER-03
+    requirements: [REQ-ORD-004]
     expr: status != PARTIALLY_FILLED || filledQty > 0
   - name: draft_untouched
+    id: INV-ORDER-04
+    requirements: [REQ-ORD-001]
     expr: status != DRAFT || (filledQty == 0 && orderQty == 0)
 bounds:
   depth: 6

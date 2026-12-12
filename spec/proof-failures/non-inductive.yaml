@@ -1,0 +1,24 @@
+spec: 1
+name: non-inductive
+description: >
+  Proof-failure fixture. `small` holds in every reachable state (a and b always move together, and a stops
+  at 5), but it is not inductive: the state a = 0, b = 5 satisfies it, and Step takes b to 6. The missing
+  supporting invariant is a == b. `check` passes; `gatekeeper lean` fails preserves_Step.
+
+fields:
+  a: { type: int, min: 0, max: 10, initial: 0 }
+  b: { type: int, min: 0, max: 10, initial: 0 }
+
+events:
+  Step: {}
+
+transitions:
+  - on: Step
+    when: a < 5
+    set: { a: a + 1, b: b + 1 }
+
+invariants:
+  - name: small
+    expr: b <= 5
+
+bounds: { depth: 8, maxTraces: 1000 }

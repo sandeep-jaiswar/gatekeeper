@@ -1,0 +1,23 @@
+# The same service seen with less control (start it with --hide armed): "armed" is not exposed, and the only
+# way back to a known state is POST /test/reset (the initial state). Gatekeeper compares phase and count, and
+# reaches every other start state by replaying a shortest event path from the initial state.
+http:
+  baseUrl: ${env:COUNTER_URL:-http://127.0.0.1:8080}
+
+  observe: [phase, count]
+
+  # A plain request with no state: it can only reset to the initial state (`to: initial` is inferred; written
+  # here for clarity).
+  reset: { method: POST, path: /test/reset, to: initial }
+
+  events:
+    Start: { method: POST, path: /counter/start }
+    Tick:  { method: POST, path: /counter/tick, body: { amount: "{{params.by}}" } }
+
+  outcome: { applied: [200], rejected: [409, 422] }
+
+  state:
+    request: { method: GET, path: /counter }
+    fields:
+      phase: { path: $.status, map: { idle: IDLE, running: RUNNING, done: DONE } }
+      count: $.value

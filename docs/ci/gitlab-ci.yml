@@ -1,0 +1,39 @@
+# Gatekeeper in GitLab CI. Copy into your .gitlab-ci.yml (or include it) and adjust the variables.
+# Assumes the layout from `gatekeeper init`: the spec in gatekeeper/, the adapter's model file committed.
+# Installs with scripts/install.sh, pinned to a release tag; publishes JUnit (shown in the merge request's
+# Tests tab) and the HTML report as artifacts.
+
+gatekeeper:
+  image: node:22
+  variables:
+    GATEKEEPER_REF: v1.0.0            # pin a tag or commit you have tested with
+    SPEC: gatekeeper/ticket.yaml
+    SUT: python3 gatekeeper/adapter/ticket_adapter.py
+  cache:
+    key: lean-toolchain
+    paths:
+      - .elan-home/
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git curl python3
+    # Keep ~/.elan inside the project so GitLab can cache it between jobs.
+    - export HOME="$CI_PROJECT_DIR/.elan-home" && mkdir -p "$HOME"
+    - curl -sSfL "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/$GATEKEEPER_REF/scripts/install.sh" | sh
+    - export PATH="$HOME/.elan/bin:$(npm prefix -g)/bin:$PATH"
+    - gatekeeper doctor
+  script:
+    - gatekeeper validate "$SPEC"
+    - gatekeeper check "$SPEC"
+    - gatekeeper ir "$SPEC" --out gatekeeper/ticket.ir.json
+    - gatekeeper lean gatekeeper/ticket.ir.json --out gatekeeper/lean --native gatekeeper/native
+    - >
+      gatekeeper test "$SPEC" --lean gatekeeper/lean --sut "$SUT"
+      --traces gatekeeper/traces --count 300 --min-coverage 1
+      --junit reports/gatekeeper.junit.xml --json reports/gatekeeper.json --html reports/gatekeeper.html
+      --save-counterexamples reports/counterexamples
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - reports/
+    reports:
+      junit: reports/gatekeeper.junit.xml

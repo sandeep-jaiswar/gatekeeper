@@ -1,0 +1,17 @@
+# Code owners are asked to review every pull request that touches the paths they own. With branch protection
+# set to "Require review from Code Owners", their approval is needed before the change can merge.
+# The last matching pattern wins. See docs/wiki/CI-Integration.md#who-approves-a-spec-change.
+
+# Default owner for everything in this repository.
+* @sandeep-jaiswar
+
+# --- For teams that use Gatekeeper in their own repository -------------------------------------------------
+# A spec is the agreed rule set for a piece of business logic, so the team that owns the domain should approve
+# every change to it, not only the engineer who edits the code. Copy lines like these into your repository's
+# .github/CODEOWNERS and replace the teams with your own:
+#
+# /gatekeeper/*.yaml            @your-org/billing-domain-owners
+# /gatekeeper/traces/           @your-org/billing-domain-owners
+# /gatekeeper/*.ir.json         @your-org/billing-domain-owners
+# /gatekeeper/lean/             @your-org/billing-domain-owners
+# /gatekeeper/gatekeeper-http.yaml  @your-org/billing-service-team

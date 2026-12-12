@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/schema/gatekeeper-spec-1.schema.json",
+  "title": "Gatekeeper spec, format 1",
+  "description": "A Gatekeeper state-machine spec (`spec: 1`). Structure only: cross references (an event named by a transition, a field named by `set`) and expression typing are checked by `gatekeeper validate`.",
+  "type": "object",
+  "required": ["spec", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "spec": {
+      "description": "The spec format version. Always 1.",
+      "const": 1
+    },
+    "name": {
+      "description": "The spec name; used for generated file and type names.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "description": {
+      "description": "Free text.",
+      "type": "string"
+    },
+    "enums": {
+      "description": "Named enumerations. Member names are global: they may not clash with fields, events or other members.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": { "$ref": "#/$defs/identifier" }
+      }
+    },
+    "fields": {
+      "description": "The state: bounded integers, booleans and enum values, in slot order.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": {
+        "oneOf": [{ "$ref": "#/$defs/intField" }, { "$ref": "#/$defs/boolField" }, { "$ref": "#/$defs/enumField" }]
+      }
+    },
+    "events": {
+      "description": "The inputs. Each event maps its parameter names to types; an event without parameters is `{}`.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/identifier" },
+            "additionalProperties": {
+              "oneOf": [{ "$ref": "#/$defs/intParam" }, { "$ref": "#/$defs/boolParam" }, { "$ref": "#/$defs/enumParam" }]
+            }
+          }
+        ]
+      }
+    },
+    "transitions": {
+      "description": "Guarded updates. For an event, the enabled transition of highest priority fires; equal priorities must have mutually exclusive guards.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/transition" }
+    },
+    "invariants": {
+      "description": "Boolean expressions over fields that must hold in every reachable state.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/invariant" }
+    },
+    "bounds": {
+      "description": "Limits for the bounded model checker.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": { "description": "Maximum trace length explored. Default 6.", "type": "integer", "minimum": 0 },
+        "maxTraces": { "description": "Maximum number of traces explored. Default 10000.", "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "description": "A name: letters, digits and underscore, not starting with a digit, and not a reserved word.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "not": { "enum": ["int", "bool", "enum", "true", "false", "in"] }
+    },
+    "integer": {
+      "description": "An integer within 64 bits; large values may be written as a quoted string.",
+      "oneOf": [{ "type": "integer" }, { "type": "string", "pattern": "^-?[0-9]+$" }]
+    },
+    "expression": {
+      "description": "An expression in the Gatekeeper expression language (a string, or a bare YAML boolean or integer literal).",
+      "oneOf": [{ "type": "string" }, { "type": "boolean" }, { "type": "integer" }]
+    },
+    "intField": {
+      "type": "object",
+      "required": ["type", "min", "max", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "int" },
+        "min": { "$ref": "#/$defs/integer" },
+        "max": { "$ref": "#/$defs/integer" },
+        "initial": { "$ref": "#/$defs/integer" }
+      }
+    },
+    "boolField": {
+      "type": "object",
+      "required": ["type", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "bool" },
+        "initial": { "type": "boolean" }
+      }
+    },
+    "enumField": {
+      "type": "object",
+      "required": ["type", "of", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "enum" },
+        "of": { "description": "The name of an enum declared under `enums`.", "$ref": "#/$defs/identifier" },
+        "initial": { "description": "A member of that enum.", "$ref": "#/$defs/identifier" }
+      }
+    },
+    "intParam": {
+      "type": "object",
+      "required": ["type", "min", "max"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "int" },
+        "min": { "$ref": "#/$defs/integer" },
+        "max": { "$ref": "#/$defs/integer" }
+      }
+    },
+    "boolParam": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "bool" }
+      }
+    },
+    "enumParam": {
+      "type": "object",
+      "required": ["type", "of"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "enum" },
+        "of": { "description": "The name of an enum declared under `enums`.", "$ref": "#/$defs/identifier" }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "required": ["on", "when"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "Optional stable id for traceability; unique across transitions and invariants.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$" },
+        "requirements": { "description": "Requirement references this rule implements.", "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/#-]{0,127}$" } },
+        "description": { "description": "Free text kept with the rule.", "type": "string" },
+        "on": { "description": "The event this transition handles.", "$ref": "#/$defs/identifier" },
+        "when": { "description": "Guard: a bool expression over fields and the event's parameters.", "$ref": "#/$defs/expression" },
+        "set": {
+          "description": "Field updates, field name to expression; all right-hand sides read the state before the step.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "$ref": "#/$defs/expression" }
+        },
+        "priority": { "description": "Higher wins when several transitions are enabled. Default 0.", "type": "integer" }
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "required": ["name", "expr"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "Optional stable id for traceability; unique across transitions and invariants.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$" },
+        "requirements": { "description": "Requirement references this rule implements.", "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/#-]{0,127}$" } },
+        "description": { "description": "Free text kept with the rule.", "type": "string" },
+        "name": { "description": "A unique name for the invariant.", "$ref": "#/$defs/identifier" },
+        "expr": { "description": "A bool expression over fields (not event parameters).", "$ref": "#/$defs/expression" }
+      }
+    }
+  }
+}

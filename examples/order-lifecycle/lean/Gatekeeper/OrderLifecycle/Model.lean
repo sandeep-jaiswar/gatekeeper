@@ -51,30 +51,35 @@ def paramsOk_Cancel : Bool :=
 def paramsOk_Reject : Bool :=
   true
 
+/-- Guard of transition 0 (Submit). Id: `TR-ORDER-SUBMIT`. Requirements: REQ-ORD-001. A draft order with a positive quantity is submitted. -/
 def guard_t0 (gk_s : Machine) (qty : Int) : Bool :=
   ((decide (gk_s.status = (State.DRAFT))) && (decide (qty > (0 : Int))))
 
 def effect_t0 (gk_s : Machine) (qty : Int) : Machine :=
   { gk_s with orderQty := qty, status := (State.NEW) }
 
+/-- Guard of transition 1 (Accept). Id: `TR-ORDER-ACCEPT`. Requirements: REQ-ORD-002. -/
 def guard_t1 (gk_s : Machine) : Bool :=
   (decide (gk_s.status = (State.NEW)))
 
 def effect_t1 (gk_s : Machine) : Machine :=
   { gk_s with status := (State.ACCEPTED) }
 
+/-- Guard of transition 2 (Fill). Id: `TR-ORDER-FILL`. Requirements: REQ-ORD-003, REQ-ORD-004. A fill never exceeds the ordered quantity; the last fill completes the order. -/
 def guard_t2 (gk_s : Machine) (qty : Int) : Bool :=
   (((decide (gk_s.status = (State.ACCEPTED))) || (decide (gk_s.status = (State.PARTIALLY_FILLED)))) && ((decide (qty > (0 : Int))) && (decide ((gk_s.filledQty + qty) ≤ gk_s.orderQty))))
 
 def effect_t2 (gk_s : Machine) (qty : Int) : Machine :=
   { gk_s with filledQty := (gk_s.filledQty + qty), status := (if (decide ((gk_s.filledQty + qty) = gk_s.orderQty)) then (State.FILLED) else (State.PARTIALLY_FILLED)) }
 
+/-- Guard of transition 3 (Cancel). Id: `TR-ORDER-CANCEL`. Requirements: REQ-ORD-005. -/
 def guard_t3 (gk_s : Machine) : Bool :=
   (((decide (gk_s.status = (State.NEW))) || (decide (gk_s.status = (State.ACCEPTED)))) || (decide (gk_s.status = (State.PARTIALLY_FILLED))))
 
 def effect_t3 (gk_s : Machine) : Machine :=
   { gk_s with status := (State.CANCELLED) }
 
+/-- Guard of transition 4 (Reject). Id: `TR-ORDER-REJECT`. Requirements: REQ-ORD-002. -/
 def guard_t4 (gk_s : Machine) : Bool :=
   (decide (gk_s.status = (State.NEW)))
 
@@ -102,15 +107,19 @@ def conflicts (gk_s : Machine) : Event → Bool
 def boundsHold (gk_s : Machine) : Bool :=
   (decide ((0 : Int) ≤ gk_s.filledQty) && decide (gk_s.filledQty ≤ (1000000000 : Int))) && (decide ((0 : Int) ≤ gk_s.orderQty) && decide (gk_s.orderQty ≤ (1000000000 : Int)))
 
+/-- Invariant filled_within_order. Id: `INV-ORDER-01`. Requirements: REQ-ORD-003. Never more filled than ordered. -/
 def inv_filled_within_order (gk_s : Machine) : Bool :=
   (decide (gk_s.filledQty ≤ gk_s.orderQty))
 
+/-- Invariant filled_means_complete. Id: `INV-ORDER-02`. Requirements: REQ-ORD-004. -/
 def inv_filled_means_complete (gk_s : Machine) : Bool :=
   ((!decide (gk_s.status = (State.FILLED))) || (decide (gk_s.filledQty = gk_s.orderQty)))
 
+/-- Invariant partial_means_some_filled. Id: `INV-ORDER-03`. Requirements: REQ-ORD-004. -/
 def inv_partial_means_some_filled (gk_s : Machine) : Bool :=
   ((!decide (gk_s.status = (State.PARTIALLY_FILLED))) || (decide (gk_s.filledQty > (0 : Int))))
 
+/-- Invariant draft_untouched. Id: `INV-ORDER-04`. Requirements: REQ-ORD-001. -/
 def inv_draft_untouched (gk_s : Machine) : Bool :=
   ((!decide (gk_s.status = (State.DRAFT))) || ((decide (gk_s.filledQty = (0 : Int))) && (decide (gk_s.orderQty = (0 : Int)))))
 

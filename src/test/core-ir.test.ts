@@ -44,6 +44,7 @@ test("the document has the contract's top-level shape and derived names", () => 
     "cPrefix",
     "cStateSlots",
     "cMaxParams",
+    "metadata", // the order example declares ids and requirements; absent for specs that do not
   ]);
 });
 
@@ -71,9 +72,9 @@ test("every expression node in the IR carries a type", () => {
   assert.ok(everyNodeTyped(ir.invariants));
 });
 
-test("abiVersion is the first 32 bits of SHA-256 over the canonical content, big-endian", () => {
+test("abiVersion is the first 32 bits of SHA-256 over the canonical content (minus metadata), big-endian", () => {
   const ir = buildIR(spec) as unknown as Record<string, unknown>;
-  const { abiVersion, ...content } = ir;
+  const { abiVersion, metadata: _metadata, ...content } = ir;
   const digest = createHash("sha256").update(canonicalJson(content)).digest();
   assert.equal(abiVersion, digest.readUInt32BE(0));
   assert.ok(Number.isInteger(abiVersion) && (abiVersion as number) >= 0 && (abiVersion as number) <= 0xffffffff);

@@ -1,0 +1,207 @@
+name: Gatekeeper
+description: >-
+  Validate and model-check a Gatekeeper spec, prove it in Lean 4, test your implementation against the proved
+  model, and publish JUnit, JSON and HTML reports with a job summary.
+author: Sandeep Jaiswar
+branding:
+  icon: shield
+  color: blue
+
+# Composite action. Nothing is installed from a package registry: Gatekeeper is built from the checkout of this
+# action itself (github.action_path), so `uses: sandeep-jaiswar/gatekeeper@<ref>` runs exactly that ref.
+# Supported runners: Linux and macOS (the Lean steps need elan; use scripts/install.ps1 on Windows machines).
+
+inputs:
+  spec:
+    description: Path(s) to the spec YAML file(s), one per line or space separated, relative to working-directory.
+    required: true
+  steps:
+    description: >-
+      Comma-separated steps to run, in this order: validate, check, prove (generate the Lean model and run
+      lake build), test (run your implementation against the Lean oracle), report (replay traces and measure
+      transition coverage).
+    default: validate,check
+  working-directory:
+    description: Directory that spec, lean-dir, traces and report-dir are relative to.
+    default: .
+  gatekeeper-ref:
+    description: >-
+      Branch, tag or commit of sandeep-jaiswar/gatekeeper to build. Empty (the default) builds the ref the
+      action itself was fetched at (github.action_ref), or the local checkout for `uses: ./`.
+    default: ''
+  lean-dir:
+    description: The spec's Lean project (written by `gatekeeper lean`). Used by the prove and test steps.
+    default: gatekeeper/lean
+  native-dir:
+    description: Where `gatekeeper lean` writes the C shim during the prove step.
+    default: gatekeeper/native
+  sut:
+    description: Command that starts your adapter, for the test step (for example `python gatekeeper/adapter/ticket_adapter.py`). Give this or http.
+    default: ''
+  http:
+    description: Path to a config-only HTTP adapter file (gatekeeper-http.yaml), for the test step. Give this or sut.
+    default: ''
+  traces:
+    description: Directory of .jsonl trace files for the test and report steps.
+    default: ''
+  count:
+    description: Random walks per spec in the test step.
+    default: '200'
+  length:
+    description: Steps per random walk in the test step.
+    default: '20'
+  seed:
+    description: Seed for the random walks. A fixed seed makes pull-request runs reproducible.
+    default: '42'
+  min-coverage:
+    description: Minimum transition coverage, 0 to 1, for the test and report steps (exit code 8 below it).
+    default: '1'
+  test-args:
+    description: Extra arguments appended to `gatekeeper test` (for example `--timeout 20000`).
+    default: ''
+  report-dir:
+    description: Directory the JUnit, JSON and HTML reports are written to.
+    default: gatekeeper-reports
+  formats:
+    description: Comma-separated report formats to write, from junit, json, html.
+    default: junit,json,html
+  upload-artifact:
+    description: Upload report-dir as a workflow artifact ('true' or 'false').
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded artifact.
+    default: gatekeeper-reports
+  summary:
+    description: Write results to the job summary ('true' or 'false').
+    default: 'true'
+
+outputs:
+  report-dir:
+    description: The report directory, relative to working-directory.
+    value: ${{ inputs.report-dir }}
+  exit-code:
+    description: The first non-zero Gatekeeper exit code (1 spec invalid, 2 invariant violated, 3 proof or oracle failure, 4 usage, 5 diverged, 6 ABI mismatch, 7 tool missing, 8 coverage low), or 0.
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: plan
+      id: plan
+      shell: bash
+      env:
+        STEPS: ${{ inputs.steps }}
+        SPEC: ${{ inputs.spec }}
+        ACTION_REF: ${{ inputs.gatekeeper-ref }}
+      run: |
+        case ",$(printf '%s' "$STEPS" | tr -d ' ')," in
+          *,prove,*|*,test,*) echo "lean=true" >> "$GITHUB_OUTPUT" ;;
+          *) echo "lean=false" >> "$GITHUB_OUTPUT" ;;
+        esac
+        echo "toolchain=$(tr -d '\r\n' < "$GITHUB_ACTION_PATH/lean/lean-toolchain")" >> "$GITHUB_OUTPUT"
+        if [ -z "$SPEC" ]; then echo "::error::the spec input is required"; exit 4; fi
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+
+    - name: cache the Lean toolchain
+      if: steps.plan.outputs.lean == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.elan
+        key: elan-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.toolchain }}
+
+    - name: cache the Lean build
+      if: steps.plan.outputs.lean == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.working-directory }}/${{ inputs.lean-dir }}/.lake
+        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.toolchain }}-${{ hashFiles(format('{0}/{1}/**/*.lean', inputs.working-directory, inputs.lean-dir), format('{0}/{1}/lakefile*', inputs.working-directory, inputs.lean-dir)) }}
+        restore-keys: |
+          lake-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.toolchain }}-
+
+    - name: install elan and the pinned Lean toolchain
+      if: steps.plan.outputs.lean == 'true'
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ steps.plan.outputs.toolchain }}
+        # The elan installer script at a fixed tag, verified by checksum before it runs.
+        ELAN_TAG: v4.5.0
+        ELAN_INIT_SHA256: a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+      run: |
+        set -eu
+        export PATH="$HOME/.elan/bin:$PATH"
+        if ! command -v elan >/dev/null 2>&1; then
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/$ELAN_TAG/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$RUNNER_TEMP/elan-init.sh" | cut -d' ' -f1)"
+          else got="$(shasum -a 256 "$RUNNER_TEMP/elan-init.sh" | cut -d' ' -f1)"; fi
+          if [ "$got" != "$ELAN_INIT_SHA256" ]; then
+            echo "::error::elan-init.sh $ELAN_TAG has checksum $got, expected $ELAN_INIT_SHA256"
+            exit 1
+          fi
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+        fi
+        elan toolchain install "$TOOLCHAIN"
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+    - name: build Gatekeeper
+      id: build
+      shell: bash
+      env:
+        REF: ${{ inputs.gatekeeper-ref }}
+        REPO: ${{ github.action_repository }}
+      run: |
+        set -eu
+        src="$GITHUB_ACTION_PATH"
+        if [ -n "$REF" ]; then
+          src="$RUNNER_TEMP/gatekeeper-src"
+          rm -rf "$src"; mkdir -p "$src"
+          git -C "$src" init -q
+          git -C "$src" fetch -q --depth 1 "https://github.com/${REPO:-sandeep-jaiswar/gatekeeper}.git" "$REF"
+          git -C "$src" checkout -q FETCH_HEAD
+        fi
+        (cd "$src" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent)
+        bin="$RUNNER_TEMP/gatekeeper-bin"
+        mkdir -p "$bin"
+        printf '#!/bin/sh\nexec node "%s/dist/cli.js" "$@"\n' "$src" > "$bin/gatekeeper"
+        chmod +x "$bin/gatekeeper"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "src=$src" >> "$GITHUB_OUTPUT"
+
+    - name: run Gatekeeper
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GK_SPECS: ${{ inputs.spec }}
+        GK_STEPS: ${{ inputs.steps }}
+        GK_LEAN_DIR: ${{ inputs.lean-dir }}
+        GK_NATIVE_DIR: ${{ inputs.native-dir }}
+        GK_SUT: ${{ inputs.sut }}
+        GK_HTTP: ${{ inputs.http }}
+        GK_TRACES: ${{ inputs.traces }}
+        GK_COUNT: ${{ inputs.count }}
+        GK_LENGTH: ${{ inputs.length }}
+        GK_SEED: ${{ inputs.seed }}
+        GK_MIN_COVERAGE: ${{ inputs.min-coverage }}
+        GK_TEST_ARGS: ${{ inputs.test-args }}
+        GK_REPORT_DIR: ${{ inputs.report-dir }}
+        GK_FORMATS: ${{ inputs.formats }}
+      run: bash "${{ steps.build.outputs.src }}/scripts/ci/run.sh"
+
+    - name: job summary
+      if: always() && inputs.summary == 'true' && steps.build.outputs.src != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GK_REPORT_DIR: ${{ inputs.report-dir }}
+      run: node "${{ steps.build.outputs.src }}/scripts/ci/summary.mjs" "$GK_REPORT_DIR"
+
+    - name: upload the reports
+      if: always() && inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.working-directory }}/${{ inputs.report-dir }}
+        if-no-files-found: ignore

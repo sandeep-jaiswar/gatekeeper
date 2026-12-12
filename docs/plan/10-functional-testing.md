@@ -145,9 +145,10 @@ failure, crash, differential disagreement), 4 usage, 5 the SUT diverges or a tra
 
 ## Limits and next steps
 
-- The oracle judges one step at a time against a full state. Observing only part of the state (a SUT that
-  cannot read some field back) is not supported yet. The planned form is an `observe` list in the
-  configuration, compared field by field.
+- Partial observation is supported: an `observe` list (`--observe`, `http.observe`) names the fields the SUT
+  exposes. The oracle still judges and tracks the full state; only observed fields are compared, and reports
+  name the rest. Reset-by-events (`--reset initial`, `http.reset.to`) reaches non-initial start states by a
+  shortest event path (`reachability` in `src/traces.ts`), and reports unreachable ones as not run.
 - Expected results are exact. Specs with nondeterminism (time, randomness) must make it an explicit event
   parameter, as 09 already requires.
 - Coverage is transition coverage of the executed cases. Invariant and guard-branch (MC/DC-style) coverage

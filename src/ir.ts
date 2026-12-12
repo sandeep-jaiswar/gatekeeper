@@ -26,6 +26,21 @@ export interface IRDocument {
   cPrefix: string;
   cStateSlots: number;
   cMaxParams: number;
+  // Traceability metadata (ids, requirement references, descriptions). Present only when the spec declares
+  // some. It does NOT take part in abiVersion: it documents the rules, it does not change their behaviour,
+  // so tagging a rule with a requirement never invalidates a built oracle or a generated binding.
+  metadata?: IRMetadata;
+}
+
+export interface IRMetaEntry {
+  id?: string;
+  requirements: string[];
+  description?: string;
+}
+
+export interface IRMetadata {
+  transitions: ({ index: number } & IRMetaEntry)[];
+  invariants: ({ name: string } & IRMetaEntry)[];
 }
 
 // The C prefix: gk_ plus the spec name with "-" replaced by "_".
@@ -59,9 +74,33 @@ export function canonicalJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-// First 32 bits of SHA-256 over the canonical JSON of everything except abiVersion, read big-endian.
+// First 32 bits of SHA-256 over the canonical JSON of everything except abiVersion and metadata, read
+// big-endian. Metadata is excluded explicitly: it carries no behaviour (see IRDocument.metadata).
 export function abiVersionOf(content: Omit<IRDocument, "abiVersion">): number {
-  return createHash("sha256").update(canonicalJson(content)).digest().readUInt32BE(0);
+  const { metadata: _metadata, ...behaviour } = content;
+  return createHash("sha256").update(canonicalJson(behaviour)).digest().readUInt32BE(0);
+}
+
+const metaEntry = (m: { id?: string; requirements: string[]; description?: string }): IRMetaEntry | undefined => {
+  if (m.id === undefined && m.requirements.length === 0 && m.description === undefined) return undefined;
+  return {
+    ...(m.id !== undefined ? { id: m.id } : {}),
+    requirements: [...m.requirements],
+    ...(m.description !== undefined ? { description: m.description } : {}),
+  };
+};
+
+// The traceability metadata of a spec, or undefined when it declares none.
+export function metadataOf(spec: Spec): IRMetadata | undefined {
+  const transitions = spec.transitions.flatMap((t) => {
+    const e = metaEntry(t);
+    return e ? [{ index: t.index, ...e }] : [];
+  });
+  const invariants = spec.invariants.flatMap((i) => {
+    const e = metaEntry(i);
+    return e ? [{ name: i.name, ...e }] : [];
+  });
+  return transitions.length || invariants.length ? { transitions, invariants } : undefined;
 }
 
 export function buildIR(spec: Spec): IRDocument {
@@ -124,9 +163,16 @@ export function buildIR(spec: Spec): IRDocument {
     cStateSlots: spec.fields.length,
     cMaxParams: Math.max(0, ...spec.events.map((e) => e.params.length)),
   };
-  // abiVersion is written second, after the spec name, but is computed over everything else.
+  // abiVersion is written second, after the spec name, but is computed over everything else except metadata.
+  const metadata = metadataOf(spec);
   const { ir, spec: specName, ...rest } = content;
-  return { ir, spec: specName, abiVersion: abiVersionOf(content as Omit<IRDocument, "abiVersion">), ...rest } as IRDocument;
+  return {
+    ir,
+    spec: specName,
+    abiVersion: abiVersionOf(content as Omit<IRDocument, "abiVersion">),
+    ...rest,
+    ...(metadata ? { metadata } : {}),
+  } as IRDocument;
 }
 
 export function irJson(spec: Spec): string {

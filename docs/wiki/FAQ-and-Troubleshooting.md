@@ -72,7 +72,10 @@ page, the first time.
 | `[schema] transition 0 needs a when clause` | every transition needs `when` | add `when: true` for "always" |
 | a YAML value beginning with `!` is rejected | `!` starts a YAML tag | quote it: `when: "!armed"` |
 | a large int is rounded | YAML reads numbers beyond 2^53 as floats | quote it: `max: "9000000000000000000"` |
-| `OBLIGATION FAILED preserves_X` but `check` passes | an invariant is true but not inductive | add the supporting invariant ([Writing Specs](Writing-Specs#invariants-that-prove-the-inductive-step)) |
+| `OBLIGATION FAILED preserves_X` but `check` passes | an invariant is true but not inductive | the message shows an unreachable state that breaks it; add the supporting invariant that excludes it ([Writing Specs](Writing-Specs#invariants-that-prove-the-inductive-step)) |
+| `OBLIGATION FAILED preserves_X ... no counterexample exists` | the goal is true but the tactic (decide, simp, omega) cannot prove it, usually from `*` or `/` of two variables | simplify the arithmetic, or report it with the spec |
+| I need the raw Lean error | it is hidden by default | `gatekeeper lean ... --verbose`, or read `<lean dir>/.lake/gatekeeper-lake-build.log` |
+| the proofs are slow | one theorem dominates | `gatekeeper lean ... --profile` prints the time of each theorem |
 | `ABI mismatch` | the spec changed since `gatekeeper lean` ran | rerun `gatekeeper ir` and `gatekeeper lean` |
 | `SUT did not answer within 10000 ms` | the adapter is not flushing stdout, is waiting on something, or the service is slow | flush after each answer; check stderr; raise `--timeout` |
 | `SUT exited (code 1); stderr: ... ModuleNotFoundError` | Python cannot import your code | set `PYTHONPATH` to your project root |

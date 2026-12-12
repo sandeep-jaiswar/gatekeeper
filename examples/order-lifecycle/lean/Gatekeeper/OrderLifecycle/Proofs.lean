@@ -5,9 +5,11 @@ set_option linter.unusedSimpArgs false
 
 namespace Gatekeeper.OrderLifecycle
 
+/-- The initial state satisfies the bounds and every invariant. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem initial_holds : invariantHolds initial = true := by
   decide
 
+/-- Event Submit keeps every invariant. Transitions: `TR-ORDER-SUBMIT` [REQ-ORD-001]. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem preserves_Submit (gk_s gk_s' : Machine) (qty : Int) (h : invariantHolds gk_s = true)
     (hs : step gk_s (Event.Submit qty) = Result.applied gk_s') :
     invariantHolds gk_s' = true := by
@@ -17,6 +19,7 @@ theorem preserves_Submit (gk_s gk_s' : Machine) (qty : Int) (h : invariantHolds 
   all_goals (repeat' split at hs)
   all_goals (cases hs <;> simp_all [invariantHolds, boundsHold, inv_filled_within_order, inv_filled_means_complete, inv_partial_means_some_filled, inv_draft_untouched, guard_t0, effect_t0] <;> omega)
 
+/-- Event Accept keeps every invariant. Transitions: `TR-ORDER-ACCEPT` [REQ-ORD-002]. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem preserves_Accept (gk_s gk_s' : Machine) (h : invariantHolds gk_s = true)
     (hs : step gk_s (Event.Accept) = Result.applied gk_s') :
     invariantHolds gk_s' = true := by
@@ -26,6 +29,7 @@ theorem preserves_Accept (gk_s gk_s' : Machine) (h : invariantHolds gk_s = true)
   all_goals (repeat' split at hs)
   all_goals (cases hs <;> simp_all [invariantHolds, boundsHold, inv_filled_within_order, inv_filled_means_complete, inv_partial_means_some_filled, inv_draft_untouched, guard_t1, effect_t1] <;> omega)
 
+/-- Event Fill keeps every invariant. Transitions: `TR-ORDER-FILL` [REQ-ORD-003, REQ-ORD-004]. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem preserves_Fill (gk_s gk_s' : Machine) (qty : Int) (h : invariantHolds gk_s = true)
     (hs : step gk_s (Event.Fill qty) = Result.applied gk_s') :
     invariantHolds gk_s' = true := by
@@ -35,6 +39,7 @@ theorem preserves_Fill (gk_s gk_s' : Machine) (qty : Int) (h : invariantHolds gk
   all_goals (repeat' split at hs)
   all_goals (cases hs <;> simp_all [invariantHolds, boundsHold, inv_filled_within_order, inv_filled_means_complete, inv_partial_means_some_filled, inv_draft_untouched, guard_t2, effect_t2] <;> omega)
 
+/-- Event Cancel keeps every invariant. Transitions: `TR-ORDER-CANCEL` [REQ-ORD-005]. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem preserves_Cancel (gk_s gk_s' : Machine) (h : invariantHolds gk_s = true)
     (hs : step gk_s (Event.Cancel) = Result.applied gk_s') :
     invariantHolds gk_s' = true := by
@@ -44,6 +49,7 @@ theorem preserves_Cancel (gk_s gk_s' : Machine) (h : invariantHolds gk_s = true)
   all_goals (repeat' split at hs)
   all_goals (cases hs <;> simp_all [invariantHolds, boundsHold, inv_filled_within_order, inv_filled_means_complete, inv_partial_means_some_filled, inv_draft_untouched, guard_t3, effect_t3] <;> omega)
 
+/-- Event Reject keeps every invariant. Transitions: `TR-ORDER-REJECT` [REQ-ORD-002]. Invariants: `INV-ORDER-01` [REQ-ORD-003]; `INV-ORDER-02` [REQ-ORD-004]; `INV-ORDER-03` [REQ-ORD-004]; `INV-ORDER-04` [REQ-ORD-001]. -/
 theorem preserves_Reject (gk_s gk_s' : Machine) (h : invariantHolds gk_s = true)
     (hs : step gk_s (Event.Reject) = Result.applied gk_s') :
     invariantHolds gk_s' = true := by

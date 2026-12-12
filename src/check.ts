@@ -37,6 +37,9 @@ export interface CheckResult {
   truncated: boolean;
   sampled: SampledEvent[];
   violation?: Violation;
+  // How often each transition (by index) applied during the exploration. A transition that never
+  // applies within the depth bound is unreachable there; the traceability matrix reports it.
+  fired: number[];
 }
 
 export function stateKey(spec: Spec, s: State): string {
@@ -70,6 +73,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
   const init = initialState(spec);
   const sampled: SampledEvent[] = [];
   const plans = eventPlans(spec);
+  const fired = spec.transitions.map(() => 0);
   for (const ev of spec.events) {
     const p = plans.get(ev.name)!;
     if (!p.exhaustive) sampled.push({ event: ev.name, sampled: p.count, total: p.total });
@@ -84,6 +88,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
       exhaustive: false,
       truncated: false,
       sampled,
+      fired,
       violation: { kind: "invariant", invariant: bad0, message: `initial state violates ${bad0}`, trace: [], state: init },
     };
   }
@@ -111,6 +116,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
                 exhaustive: false,
                 truncated,
                 sampled,
+                fired,
                 violation: {
                   kind: e.rule === "bounds" ? "bounds" : "priority-disjoint",
                   message: e.message,
@@ -122,6 +128,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
             throw e;
           }
           if (!r.applied) continue;
+          fired[r.transition]++;
           const key = stateKey(spec, r.next);
           if (seen.has(key)) continue;
           if (seen.size >= maxStates) {
@@ -138,6 +145,7 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
               exhaustive: false,
               truncated,
               sampled,
+              fired,
               violation: { kind: "invariant", invariant: bad, message: `invariant ${bad} violated`, trace, state: r.next },
             };
           }
@@ -157,5 +165,6 @@ export function check(spec: Spec, opts: { depth?: number; maxStates?: number } =
     exhaustive: sampled.length === 0 && !truncated,
     truncated,
     sampled,
+    fired,
   };
 }
