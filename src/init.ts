@@ -3,7 +3,11 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const STARTER_SPEC = `# A starter spec written by \`gatekeeper init\`. Rename it and replace the model with your own.
+export const SCHEMA_URL =
+  "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/main/schema/gatekeeper-spec-1.schema.json";
+
+export const STARTER_SPEC = `# yaml-language-server: $schema=${SCHEMA_URL}
+# A starter spec written by \`gatekeeper init\`. Rename it and replace the model with your own.
 # Format: https://github.com/sandeep-jaiswar/gatekeeper/wiki/Writing-Specs
 spec: 1
 name: ticket

@@ -21,4 +21,7 @@ The first release.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
+- **Authoring:** validation errors carry `file:line:col`, `validate --format json|github` emits diagnostics for
+  editors and CI annotations, and a JSON Schema for spec format 1 (`schema/gatekeeper-spec-1.schema.json`) gives
+  completion and checking in VS Code and JetBrains; `init` writes the schema modeline.
 - **License:** Apache-2.0.

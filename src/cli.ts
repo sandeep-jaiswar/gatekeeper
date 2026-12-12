@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { printDoctor, runDoctor } from "./doctor.js";
 import { init } from "./init.js";
+import { diagnosticOf, githubAnnotation, OUTPUT_FORMATS, OutputFormat } from "./diagnostics.js";
 import { build } from "./build.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
@@ -40,7 +41,7 @@ function usage(code = USAGE): never {
   gatekeeper init     [dir]                       write a starter spec to <dir>/gatekeeper/ticket.yaml
   gatekeeper doctor                               check that Node, elan and Lean are installed
   gatekeeper --version
-  gatekeeper validate <spec.yaml>
+  gatekeeper validate <spec.yaml> [--format text|json|github]
   gatekeeper check    <spec.yaml> [--depth N]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
@@ -294,12 +295,30 @@ function main(argv: string[]): number | Promise<number> {
 
   const [cmd, specPath, ...rest] = argv;
   if (!cmd || !specPath) usage();
+  let format: OutputFormat = "text";
+  if (cmd === "validate") {
+    const f = flag(rest, "--format", "text") as OutputFormat;
+    if (!OUTPUT_FORMATS.includes(f)) {
+      console.error(`--format must be one of ${OUTPUT_FORMATS.join(", ")}`);
+      return USAGE;
+    }
+    format = f;
+  }
   let spec: Spec;
   try {
     spec = loadSpec(specPath);
   } catch (e) {
     if (e instanceof SpecError) {
-      console.error(`invalid: ${e.message}`);
+      const d = diagnosticOf(e);
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: false, diagnostics: [d] }, null, 2));
+      } else if (format === "github") {
+        console.log(githubAnnotation(d));
+      } else {
+        console.error(`invalid: ${e.message}`);
+        // On GitHub Actions the error also becomes an inline annotation on the spec file.
+        if (process.env.GITHUB_ACTIONS === "true") console.log(githubAnnotation(d));
+      }
       return SPEC_INVALID;
     }
     throw e;
@@ -307,6 +326,10 @@ function main(argv: string[]): number | Promise<number> {
 
   switch (cmd) {
     case "validate": {
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: true, spec: spec.name, diagnostics: [], notes: spec.notes }, null, 2));
+        return OK;
+      }
       console.log(
         `ok: ${spec.name} (${spec.fields.length} fields, ${spec.events.length} events, ${spec.transitions.length} transitions, ${spec.invariants.length} invariants)`,
       );
