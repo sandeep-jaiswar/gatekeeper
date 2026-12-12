@@ -83,6 +83,10 @@ jobs:
           path: build/
 ```
 
+To also gate the other [[coverage measures|Reading-Results#coverage-measures]], add for example
+`--min-coverage-guards 1 --min-coverage-values 1`. With the default witnesses a run reaches every reachable
+target, so these gates fail only when something changed. The JUnit report has a `<kind>-coverage` testcase for each.
+
 When the job fails, download `gatekeeper-report`. `counterexamples/*.jsonl` holds the minimal failing
 scenarios, ready to copy into `gatekeeper/traces/` once the bug is fixed.
 

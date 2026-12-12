@@ -32,6 +32,11 @@ The first release.
   inferred for a reset without state) reaches other start states by replaying a shortest event path, and
   reports unreachable ones as not run. Reports name the fields not observed. Opt-in, protocol version unchanged.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
+- **Coverage measures:** `test` and `report` also measure guard coverage (decisions, conditions, comparison edges),
+  a simplified MC/DC, rejected events, invariant coverage and field-value coverage, each listed with its uncovered
+  targets in console, JSON (`coverageMeasures`) and JUnit. `--min-coverage` still means transition coverage;
+  `--min-coverage-<kind>` gates the others (exit 8). `test` witnesses target the uncovered ones. `check --coverage`
+  lists unreachable targets.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
 - **Supply chain:** the elan installer is pinned to release v4.5.0 and checked against a SHA-256 before it

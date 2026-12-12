@@ -17,6 +17,7 @@ import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from 
 import { ProcessSut, Sut, SutCapabilities } from "./sut.js";
 import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./adaptergen.js";
 import { HttpSut, loadHttpConfig } from "./httpsut.js";
+import { COVERAGE_KINDS, exploreTargets, CoverageTracker, metricLines, parseCoverageMins } from "./coverage.js";
 import type { Ir } from "./lean.js";
 
 // Exit codes (docs/plan/09-generic-gate.md).
@@ -42,13 +43,13 @@ function usage(code = USAGE): never {
   gatekeeper doctor                               check that Node, elan and Lean are installed
   gatekeeper --version
   gatekeeper validate <spec.yaml> [--format text|json|github]
-  gatekeeper check    <spec.yaml> [--depth N]
+  gatekeeper check    <spec.yaml> [--depth N] [--coverage]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
-  gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
+  gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit out.xml] [--json out.json]
   gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
-                      [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
+                      [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1] [--min-coverage-<kind> 0..1]
                       [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
                       [--observe <field,...>] [--reset initial|any]
                       [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
@@ -153,6 +154,11 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     console.error("--min-coverage must be between 0 and 1");
     return USAGE;
   }
+  const mins = parseCoverageMins(rest);
+  if (typeof mins === "string") {
+    console.error(mins);
+    return USAGE;
+  }
   const timeout = intFlag(rest, "--timeout", 10_000);
   const verbose = rest.includes("--verbose");
   // Partial observation and reset-by-events (opt-in; for --http they override the config's observe and reset.to).
@@ -249,6 +255,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       shrinkBudget: intFlag(rest, "--shrink-budget", 500),
       maxFailures: intFlag(rest, "--max-failures", 5),
       minCoverage,
+      coverageMins: mins,
       onCase: (o) => {
         if (o.status === "pass") {
           if (verbose) console.log(`pass ${o.name} (${o.steps} steps${o.reachedBy ? `, start state reached by ${o.reachedBy} events` : ""})`);
@@ -286,9 +293,14 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       `${r.unreachable ? `, ${r.unreachable} not run (start state unreachable from the initial state)` : ""}; ` +
       `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
   );
+  for (const l of metricLines(r.metrics)) console.log(l);
   if (r.failed > 0 || r.traceErrors > 0) return DIVERGES;
   if (!r.coverageOk) {
     console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);
+    return COVERAGE_LOW;
+  }
+  if (!r.metricsOk) {
+    console.log(`coverage below the required minimum for: ${r.metrics.filter((m) => !m.ok).map((m) => m.kind).join(", ")}`);
     return COVERAGE_LOW;
   }
   return OK;
@@ -395,8 +407,19 @@ function main(argv: string[]): number | Promise<number> {
       return OK;
     }
 
-    case "check":
-      return runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
+    case "check": {
+      const code = runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
+      if (code === OK && rest.includes("--coverage")) {
+        // What a test suite can reach: targets the bounded exploration cannot hit are dead branches or unreachable values.
+        const reach = new Set(exploreTargets(spec).paths.keys());
+        for (const kind of COVERAGE_KINDS) {
+          const t = new CoverageTracker(spec).targets.filter((x) => x.kind === kind);
+          const miss = t.filter((x) => !reach.has(x.id));
+          console.log(`${kind}: ${t.length - miss.length}/${t.length} targets reachable${miss.length ? `; unreachable: ${miss.map((x) => x.text).join("; ")}` : ""}`);
+        }
+      }
+      return code;
+    }
 
     case "traces": {
       const out = flag(rest, "--out");
@@ -445,7 +468,12 @@ function main(argv: string[]): number | Promise<number> {
         console.error("--min-coverage must be between 0 and 1");
         return USAGE;
       }
-      const r = buildReport(spec, dir, minCoverage);
+      const mins = parseCoverageMins(rest);
+      if (typeof mins === "string") {
+        console.error(mins);
+        return USAGE;
+      }
+      const r = buildReport(spec, dir, minCoverage, mins);
       const junit = flag(rest, "--junit");
       const json = flag(rest, "--json");
       // Reports go to paths the CI job names; create their folders so a fresh checkout works.
@@ -460,11 +488,16 @@ function main(argv: string[]): number | Promise<number> {
       console.log(
         `${spec.name}: ${r.passed}/${r.traces} traces match, transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
       );
+      for (const l of metricLines(r.metrics)) console.log(l);
       for (const o of r.outcomes.filter((x) => x.failure))
         console.log(`FAIL ${o.file}:${o.line} ${o.name}: ${o.failure}`);
       if (r.failed > 0) return DIVERGES;
       if (!r.coverageOk) {
         console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);
+        return COVERAGE_LOW;
+      }
+      if (!r.metricsOk) {
+        console.log(`coverage below the required minimum for: ${r.metrics.filter((m) => !m.ok).map((m) => m.kind).join(", ")}`);
         return COVERAGE_LOW;
       }
       return OK;

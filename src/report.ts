@@ -7,6 +7,7 @@ import { Spec } from "./spec.js";
 import { SpecError } from "./errors.js";
 import { step, initialState, State, Params } from "./interpreter.js";
 import { readTraceFile, Trace } from "./traces.js";
+import { CoverageMins, CoverageTracker, coverageMetrics, exploreTargets, Metric, metricsJson, metricsJunit } from "./coverage.js";
 
 export interface TraceOutcome {
   file: string;
@@ -30,10 +31,13 @@ export interface ReportResult {
   minCoverage: number;
   coverageOk: boolean;
   outcomes: TraceOutcome[];
+  // Guard, MC/DC, rejection, invariant and value coverage (src/coverage.ts); only --min-coverage-<kind> gates them.
+  metrics: Metric[];
+  metricsOk: boolean;
 }
 
 // Replays one trace, recording the transition index of every applied step.
-export function replayRecording(spec: Spec, t: Trace): { transitions: number[]; failure?: string } {
+export function replayRecording(spec: Spec, t: Trace): { transitions: number[]; failure?: string; failedStep?: number } {
   const transitions: number[] = [];
   let state: State = t.init;
   for (let i = 0; i < t.steps.length; i++) {
@@ -42,17 +46,18 @@ export function replayRecording(spec: Spec, t: Trace): { transitions: number[]; 
     try {
       r = step(spec, state, s.event, s.params as Params);
     } catch (e) {
-      if (e instanceof SpecError) return { transitions, failure: `step ${i} ${s.event}: [${e.rule}] ${e.message}` };
+      if (e instanceof SpecError) return { transitions, failedStep: i, failure: `step ${i} ${s.event}: [${e.rule}] ${e.message}` };
       throw e;
     }
     if (r.applied) transitions.push(r.transition);
     if (r.applied !== s.expect.applied) {
-      return { transitions, failure: `step ${i} ${s.event}: applied is ${r.applied}, expected ${s.expect.applied}` };
+      return { transitions, failedStep: i, failure: `step ${i} ${s.event}: applied is ${r.applied}, expected ${s.expect.applied}` };
     }
     for (const f of spec.fields) {
       if (r.next[f.name] !== s.expect.state[f.name]) {
         return {
           transitions,
+          failedStep: i,
           failure: `step ${i} ${s.event}: ${f.name} is ${String(r.next[f.name])}, expected ${String(s.expect.state[f.name])}`,
         };
       }
@@ -62,11 +67,12 @@ export function replayRecording(spec: Spec, t: Trace): { transitions: number[]; 
   return { transitions };
 }
 
-export function buildReport(spec: Spec, traceDir: string, minCoverage: number): ReportResult {
+export function buildReport(spec: Spec, traceDir: string, minCoverage: number, mins: CoverageMins = {}): ReportResult {
   if (!existsSync(traceDir)) throw new Error(`no such trace directory ${traceDir}`);
   const files = readdirSync(traceDir).filter((f) => f.endsWith(".jsonl")).sort();
   const outcomes: TraceOutcome[] = [];
   const covered = new Set<number>();
+  const tracker = new CoverageTracker(spec);
   for (const f of files) {
     const entries = readTraceFile(spec, readFileSync(join(traceDir, f), "utf8"));
     for (const entry of entries) {
@@ -76,6 +82,7 @@ export function buildReport(spec: Spec, traceDir: string, minCoverage: number): 
       }
       const rec = replayRecording(spec, entry.trace);
       rec.transitions.forEach((t) => covered.add(t));
+      tracker.observeTrace(entry.trace.init, entry.trace.steps, rec.failedStep);
       outcomes.push({
         file: f,
         line: entry.line,
@@ -88,6 +95,7 @@ export function buildReport(spec: Spec, traceDir: string, minCoverage: number): 
   }
   const total = spec.transitions.length;
   const coverage = total === 0 ? 1 : covered.size / total;
+  const metrics = coverageMetrics(tracker, new Set(exploreTargets(spec).paths.keys()), mins);
   return {
     spec: spec.name,
     traceFiles: files.length,
@@ -101,6 +109,8 @@ export function buildReport(spec: Spec, traceDir: string, minCoverage: number): 
     minCoverage,
     coverageOk: coverage + 1e-12 >= minCoverage,
     outcomes,
+    metrics,
+    metricsOk: metrics.every((m) => m.ok),
   };
 }
 
@@ -126,10 +136,11 @@ export function junitXml(r: ReportResult): string {
       ? `    <testcase classname="gatekeeper.${xmlEscape(r.spec)}" name="transition-coverage"/>`
       : `    <testcase classname="gatekeeper.${xmlEscape(r.spec)}" name="transition-coverage"><failure message="${xmlEscape(covMsg)}"/></testcase>`,
   );
-  const failures = r.failed + (r.coverageOk ? 0 : 1);
+  cases.push(...metricsJunit(r.metrics, `gatekeeper.${xmlEscape(r.spec)}`));
+  const failures = r.failed + (r.coverageOk ? 0 : 1) + r.metrics.filter((m) => !m.ok).length;
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<testsuite name="gatekeeper.${xmlEscape(r.spec)}" tests="${r.outcomes.length + 1}" failures="${failures}">`,
+    `<testsuite name="gatekeeper.${xmlEscape(r.spec)}" tests="${r.outcomes.length + 1 + r.metrics.length}" failures="${failures}">`,
     ...cases,
     `</testsuite>`,
     "",
@@ -148,6 +159,7 @@ export function summaryJson(r: ReportResult): string {
       coverage: Number(r.coverage.toFixed(6)),
       minCoverage: r.minCoverage,
       coverageOk: r.coverageOk,
+      coverageMeasures: metricsJson(r.metrics),
       failures: r.outcomes.filter((o) => o.failure).map((o) => ({ file: o.file, line: o.line, message: o.failure })),
     },
     null,
