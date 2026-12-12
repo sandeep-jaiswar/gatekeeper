@@ -137,4 +137,5 @@ probably not strong enough to be proved one step at a time. Add the supporting i
 |---|---|---|
 | `--junit out.xml` | one test case per scenario plus one for coverage; failures include the counterexample | CI test dashboards |
 | `--json out.json` | totals, coverage, uncovered transitions, every failure with its counterexample | bots, custom reports, audits |
+| `--html out.html` | one self-contained page (inline CSS, no scripts): summary, every case, counterexamples step by step with the differing state outlined, per-transition coverage | people: open it from the CI artifacts |
 | `--save-counterexamples <dir>` | minimal counterexamples as trace files | regression tests |

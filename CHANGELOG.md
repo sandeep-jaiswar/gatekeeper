@@ -18,6 +18,11 @@ The first release.
   reference interpreter), shrinks failures to minimal counterexamples, and writes JUnit and JSON reports.
 - **Adapters:** generated, typed adapters for Node, Python and Go (`adapter`), a configuration-only HTTP
   adapter (`test --http`), and the Java binding with Maven and Gradle plugins.
+- **CI integration:** a composite GitHub Action at the repository root (`uses: sandeep-jaiswar/gatekeeper@<ref>`)
+  that builds Gatekeeper from its own checkout, installs a checksum-pinned elan and the pinned Lean toolchain
+  with caching, runs validate, check, prove, test and report, uploads the reports and writes a job summary;
+  `report` and `test` gain `--html out.html` (a self-contained report with step-by-step counterexamples);
+  ready-to-copy GitLab CI, Jenkins and Azure Pipelines files in `docs/ci/`.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.

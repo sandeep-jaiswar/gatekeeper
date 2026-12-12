@@ -167,6 +167,51 @@ jobs:
               --traces $d/spec/traces --count 500 --length 30
           done
 
+  action:
+    # The composite action at the repository root (action.yml), used from this checkout the way a user would use
+    # sandeep-jaiswar/gatekeeper@<ref>: validate, check, prove, test against the Lean oracle and report on the
+    # counter spec, then a seeded bug that the action must report as exit 5 without losing the reports.
+    name: GitHub Action (uses ./)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: counter spec, all steps
+        id: counter
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: validate,check,prove,test,report
+          lean-dir: lean
+          native-dir: native
+          sut: node examples/counter-sut/counter_sut.mjs
+          traces: examples/java-counter/traces
+          count: '100'
+          artifact-name: gatekeeper-reports-counter
+      - name: the reports and the summary exist
+        run: |
+          for f in counter.test.junit.xml counter.test.json counter.test.html counter.report.junit.xml counter.report.json counter.report.html; do
+            test -s "gatekeeper-reports/$f" || { echo "missing gatekeeper-reports/$f"; exit 1; }
+          done
+          grep -q "transition coverage" gatekeeper-reports/counter.test.html
+          test "${{ steps.counter.outputs.exit-code }}" = 0
+      - name: a seeded bug is reported (exit 5) and the reports are still written
+        id: buggy
+        continue-on-error: true
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: test
+          lean-dir: lean
+          sut: node examples/counter-sut/counter_sut.mjs --bug no-done
+          report-dir: gatekeeper-reports-bug
+          upload-artifact: 'false'
+          summary: 'false'
+      - name: the bug run failed with exit code 5 and left a counterexample in the HTML
+        run: |
+          test "${{ steps.buggy.outcome }}" = failure
+          test "${{ steps.buggy.outputs.exit-code }}" = 5
+          grep -q "Minimal counterexample" gatekeeper-reports-bug/counter.test.html
+
   install:
     # The onboarding path a new user takes (docs/wiki/Installation.md), on every supported OS: the install script
     # (elan, Lean, the gatekeeper command), doctor, init, and proving the starter spec. The script installs from

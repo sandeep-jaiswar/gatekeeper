@@ -10,7 +10,7 @@ import { buildIR, irJson } from "./ir.js";
 import { runLeanCommand } from "./lean.js";
 import { loadSpec, SpecError, Spec } from "./spec.js";
 import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } from "./traces.js";
-import { buildReport, junitXml, summaryJson } from "./report.js";
+import { buildReport, functionalHtml, junitXml, reportHtml, summaryJson } from "./report.js";
 import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
 import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
 import { ProcessSut, Sut } from "./sut.js";
@@ -45,11 +45,12 @@ function usage(code = USAGE): never {
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
   gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
+                      [--html out.html]
   gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
                       [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
                       [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
-                      [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
+                      [--junit out.xml] [--json out.json] [--html out.html] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
   gatekeeper lean     <ir.json> --out lean --native native
@@ -243,6 +244,8 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   const cxDir = flag(rest, "--save-counterexamples");
   if (junit) writeOut(junit, functionalJunit(spec, r));
   if (json) writeOut(json, functionalJson(spec, r));
+  const html = flag(rest, "--html");
+  if (html) writeOut(html, functionalHtml(spec, r));
   if (cxDir && r.cases.some((o) => o.counterexample)) {
     const file = join(cxDir, `counterexamples-${spec.name}.jsonl`);
     writeOut(file, counterexampleTraces(spec, r));
@@ -403,6 +406,8 @@ function main(argv: string[]): number | Promise<number> {
         mkdirSync(dirname(json), { recursive: true });
         writeFileSync(json, summaryJson(r));
       }
+      const html = flag(rest, "--html");
+      if (html) writeOut(html, reportHtml(spec, r));
       console.log(
         `${spec.name}: ${r.passed}/${r.traces} traces match, transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
       );
