@@ -4,6 +4,12 @@
 //   -> {"op":"reset","state":{...full state...}}            <- {"ok":true}
 //   -> {"op":"step","event":"E","params":{...}}             <- {"applied":true|false,"state":{...full state...}}
 //
+// Two opt-in extensions (same protocol version, chosen for the run, never required of a SUT):
+//   observe   the SUT reports only some fields. The reset request then carries "observe":["f",...]; answers
+//             must contain those fields, other spec fields are ignored if present. Only they are compared.
+//   initial   the SUT can only reset to the spec's initial state. The reset request then carries
+//             "initial":true (and still the full initial state); other start states are reached by events.
+//
 // Values use the trace encoding: enum member names, ints as decimal strings (JSON numbers are accepted
 // in answers), bools as JSON booleans. An answer {"error":"..."} is a failure of that step. End of input
 // means the run is over; the SUT should exit.
@@ -17,7 +23,14 @@ export interface SutStep {
   state: State;
 }
 
-export interface Sut {
+// What a SUT can do. `observe` lists the fields it reports (undefined: every field); `resetsTo` says whether
+// reset can arrange any state ("any", the default) or only the spec's initial state ("initial").
+export interface SutCapabilities {
+  observe?: string[];
+  resetsTo?: "any" | "initial";
+}
+
+export interface Sut extends SutCapabilities {
   reset(state: State): Promise<void>;
   step(event: string, params: Params): Promise<SutStep>;
   close(): void;
@@ -45,13 +58,26 @@ export function encodeParams(spec: Spec, event: string, p: Params): Record<strin
   return Object.fromEntries(ev.params.map((x) => [x.name, encodeWire(x.type, p[x.name])]));
 }
 
+// Checks an `observe` list against the spec (known names, no duplicates, at least one) and returns it in
+// field order.
+export function checkObserve(spec: Spec, observe: string[], where: string): string[] {
+  if (observe.length === 0) throw new Error(`${where} must name at least one field`);
+  for (const n of observe) {
+    if (!spec.fields.some((f) => f.name === n)) throw new Error(`${where}: ${n} is not a field of ${spec.name}`);
+  }
+  if (new Set(observe).size !== observe.length) throw new Error(`${where} names a field twice`);
+  return spec.fields.map((f) => f.name).filter((n) => observe.includes(n));
+}
+
 // Decodes a state from an SUT answer. Any value of the right JSON type is accepted (an out-of-range int is a
 // divergence the comparison reports, not a protocol error); a missing or mistyped field is a protocol error.
-export function decodeSutState(spec: Spec, raw: unknown): State {
+// With `observe`, only those fields are read (and required); other spec fields are ignored.
+export function decodeSutState(spec: Spec, raw: unknown, observe?: string[]): State {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new SutError("state must be an object");
   const o = raw as Record<string, unknown>;
   const s: State = {};
   for (const f of spec.fields) {
+    if (observe && !observe.includes(f.name)) continue;
     const v = o[f.name];
     if (v === undefined) throw new SutError(`state is missing field "${f.name}"`);
     if (f.type.kind === "int") {
@@ -88,13 +114,19 @@ function parseAnswer(line: string): Record<string, unknown> {
 // case does not fail the rest of the run.
 export class ProcessSut implements Sut {
   private proc: LineProcess | undefined;
+  readonly observe?: string[];
+  readonly resetsTo: "any" | "initial";
 
   constructor(
     private spec: Spec,
     readonly command: string,
     private timeoutMs = 10_000,
     private cwd?: string,
-  ) {}
+    caps: SutCapabilities = {},
+  ) {
+    this.observe = caps.observe && checkObserve(spec, caps.observe, "observe");
+    this.resetsTo = caps.resetsTo ?? "any";
+  }
 
   private live(): LineProcess {
     if (!this.proc || !this.proc.alive) this.proc = new LineProcess("SUT", this.command, [], { shell: true, cwd: this.cwd });
@@ -113,14 +145,19 @@ export class ProcessSut implements Sut {
   }
 
   async reset(state: State): Promise<void> {
-    const o = await this.call({ op: "reset", state: encodeState(this.spec, state) });
+    const o = await this.call({
+      op: "reset",
+      state: encodeState(this.spec, state),
+      ...(this.observe ? { observe: this.observe } : {}),
+      ...(this.resetsTo === "initial" ? { initial: true } : {}),
+    });
     if (o.ok !== true) throw new SutError(`reset must answer {"ok":true}, got ${JSON.stringify(o)}`);
   }
 
   async step(event: string, params: Params): Promise<SutStep> {
     const o = await this.call({ op: "step", event, params: encodeParams(this.spec, event, params) });
     if (typeof o.applied !== "boolean") throw new SutError(`step answer needs "applied": true or false, got ${JSON.stringify(o)}`);
-    return { applied: o.applied, state: decodeSutState(this.spec, o.state) };
+    return { applied: o.applied, state: decodeSutState(this.spec, o.state, this.observe) };
   }
 
   close(): void {
