@@ -1,0 +1,50 @@
+# Gatekeeper in Azure Pipelines. Copy to azure-pipelines.yml and adjust the variables.
+# Installs with scripts/install.sh, pinned to a release tag; publishes JUnit to the Tests tab and the HTML report
+# as a pipeline artifact.
+trigger: [main]
+pr: [main]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  GATEKEEPER_REF: v1.0.0            # pin a tag or commit you have tested with
+  SPEC: gatekeeper/ticket.yaml
+  SUT: python3 gatekeeper/adapter/ticket_adapter.py
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+
+  - script: |
+      curl -sSfL "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/$(GATEKEEPER_REF)/scripts/install.sh" | sh
+      echo "##vso[task.prependpath]$HOME/.elan/bin"
+      echo "##vso[task.prependpath]$(npm prefix -g)/bin"
+    displayName: install Gatekeeper and Lean
+
+  - script: |
+      gatekeeper validate "$(SPEC)"
+      gatekeeper check "$(SPEC)"
+      gatekeeper ir "$(SPEC)" --out gatekeeper/ticket.ir.json
+      gatekeeper lean gatekeeper/ticket.ir.json --out gatekeeper/lean --native gatekeeper/native
+    displayName: prove the spec
+
+  - script: |
+      gatekeeper test "$(SPEC)" --lean gatekeeper/lean --sut "$(SUT)" \
+        --traces gatekeeper/traces --count 300 --min-coverage 1 \
+        --junit reports/gatekeeper.junit.xml --json reports/gatekeeper.json --html reports/gatekeeper.html \
+        --save-counterexamples reports/counterexamples
+    displayName: test the implementation against the proved model
+
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: reports/gatekeeper.junit.xml
+
+  - task: PublishPipelineArtifact@1
+    condition: always()
+    inputs:
+      targetPath: reports
+      artifact: gatekeeper-reports

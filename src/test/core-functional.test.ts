@@ -193,7 +193,7 @@ const jsonWithoutTiming = (spec: Spec, r: Awaited<ReturnType<typeof runFunctiona
 };
 
 async function runJobs(spec: Spec, oracle: Oracle, jobs: number, bug: string | undefined, o: Partial<FunctionalOptions> = {}) {
-  const suts = Array.from({ length: jobs }, (_, w) => new ProcessSut(spec, sutCmd(bug), 10_000, undefined, w));
+  const suts = Array.from({ length: jobs }, (_, w) => new ProcessSut(spec, sutCmd(bug), 10_000, undefined, {}, w));
   const seen: string[] = [];
   try {
     const r = await runFunctionalTests(spec, oracle, suts, opts({ ...o, onCase: (c) => seen.push(c.name) }));
@@ -265,7 +265,7 @@ test("parallel: an oracle failure ends the run with the first failing case, what
     },
     close: () => undefined,
   };
-  const suts = Array.from({ length: 3 }, (_, w) => new ProcessSut(spec, sutCmd(), 10_000, undefined, w));
+  const suts = Array.from({ length: 3 }, (_, w) => new ProcessSut(spec, sutCmd(), 10_000, undefined, {}, w));
   try {
     await assert.rejects(runFunctionalTests(spec, flaky, suts, opts({ count: 100 })), /boom/);
   } finally {

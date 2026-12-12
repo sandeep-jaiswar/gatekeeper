@@ -73,11 +73,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: lake build (type-checks each model and checks every proof)
         run: |
           for d in lean examples/order-lifecycle/lean examples/person-lifecycle/lean; do
@@ -108,11 +105,8 @@ jobs:
         with:
           go-version: '1.23'
           cache: false
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - run: npm ci
       - name: build the proofs and the oracle executables
         run: |
@@ -159,6 +153,19 @@ jobs:
           set -e
           kill $ok $bad
           [ "$code" = 5 ] || { echo "the buggy service was not caught (exit $code)"; exit 1; }
+      - name: partial observation and reset-by-events (HTTP service hides a field, resets only to initial)
+        run: |
+          node examples/counter-http/server.mjs --port 18082 --hide armed & ok=$!
+          node examples/counter-http/server.mjs --port 18083 --hide armed --bug no-done & bad=$!
+          sleep 1
+          COUNTER_URL=http://127.0.0.1:18082 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml --count 200 \
+            --traces examples/java-counter/traces
+          set +e
+          COUNTER_URL=http://127.0.0.1:18083 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml
+          code=$?
+          set -e
+          kill $ok $bad
+          [ "$code" = 5 ] || { echo "the buggy service was not caught in partial mode (exit $code)"; exit 1; }
       - name: Lean oracle agrees with the reference interpreter on the domain examples
         run: |
           for s in order-lifecycle person-lifecycle; do
@@ -166,6 +173,51 @@ jobs:
             node dist/cli.js test $d/spec/$s.yaml --lean $d/lean --sut "node tools/reference_sut.mjs $d/spec/$s.yaml" \
               --traces $d/spec/traces --count 500 --length 30
           done
+
+  action:
+    # The composite action at the repository root (action.yml), used from this checkout the way a user would use
+    # sandeep-jaiswar/gatekeeper@<ref>: validate, check, prove, test against the Lean oracle and report on the
+    # counter spec, then a seeded bug that the action must report as exit 5 without losing the reports.
+    name: GitHub Action (uses ./)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: counter spec, all steps
+        id: counter
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: validate,check,prove,test,report
+          lean-dir: lean
+          native-dir: native
+          sut: node examples/counter-sut/counter_sut.mjs
+          traces: examples/java-counter/traces
+          count: '100'
+          artifact-name: gatekeeper-reports-counter
+      - name: the reports and the summary exist
+        run: |
+          for f in counter.test.junit.xml counter.test.json counter.test.html counter.report.junit.xml counter.report.json counter.report.html; do
+            test -s "gatekeeper-reports/$f" || { echo "missing gatekeeper-reports/$f"; exit 1; }
+          done
+          grep -q "transition coverage" gatekeeper-reports/counter.test.html
+          test "${{ steps.counter.outputs.exit-code }}" = 0
+      - name: a seeded bug is reported (exit 5) and the reports are still written
+        id: buggy
+        continue-on-error: true
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: test
+          lean-dir: lean
+          sut: node examples/counter-sut/counter_sut.mjs --bug no-done
+          report-dir: gatekeeper-reports-bug
+          upload-artifact: 'false'
+          summary: 'false'
+      - name: the bug run failed with exit code 5 and left a counterexample in the HTML
+        run: |
+          test "${{ steps.buggy.outcome }}" = failure
+          test "${{ steps.buggy.outputs.exit-code }}" = 5
+          grep -q "Minimal counterexample" gatekeeper-reports-bug/counter.test.html
 
   install:
     # The onboarding path a new user takes (docs/wiki/Installation.md), on every supported OS: the install script
@@ -221,11 +273,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: lake build (produces the Lean C output)
         working-directory: lean
         run: lake build
@@ -279,11 +328,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: the same CounterImpl, through the generated CounterTestAdapter, judged by the Lean oracle
         run: |
           npm ci && npm run build

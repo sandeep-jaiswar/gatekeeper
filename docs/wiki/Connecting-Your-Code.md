@@ -51,10 +51,34 @@ Generated scenarios always start from the spec's initial state. Hand-written tra
 may start anywhere. Supporting `reset` to any state, through a constructor, fixtures or a test-only endpoint,
 lets you replay incidents directly from the state where they happened.
 
-### Full-state observation
+### Observing the state
 
-`snapshot` must report **every** field in the spec. If a field cannot be observed in your system, either
-expose it in a test build, or remove it from the spec and express the rule through fields you can observe.
+By default `snapshot` reports **every** field in the spec. If your system cannot expose some field, you do not
+have to expose it in a test build or drop it from the spec. Tell Gatekeeper which fields you do expose:
+
+```bash
+gatekeeper test <spec.yaml> --sut "<command>" --observe phase,count
+```
+
+Only those fields are compared with the Lean model. The model still tracks the others, so later steps are
+judged correctly; accepted/rejected answers are always compared. A rule that depends only on a hidden field is
+checked indirectly, through the effects you can see. Counterexamples and reports list the fields that were not
+observed, so nobody reads a pass as covering them. With a generated adapter, `snapshot` returns a placeholder
+for a hidden field (its value is ignored).
+
+### When you cannot arrange a state
+
+If `reset` can only bring the system back to its initial state (a fresh instance, a "wipe" endpoint), say so:
+
+```bash
+gatekeeper test <spec.yaml> --sut "<command>" --reset initial
+```
+
+Generated scenarios start from the initial state anyway. For a hand-written trace that starts elsewhere,
+Gatekeeper replays a shortest sequence of events from the initial state to reach it, then runs the trace. If
+the start state is not reachable within the spec's bounds, the trace is reported as **not run** (and marked
+skipped in JUnit), never dropped silently. Both options can be combined and are optional: existing adapters
+and CI jobs are unchanged.
 
 ## Running
 

@@ -294,9 +294,9 @@ test("http: each worker talks to its own base URL, and the result is the same as
     withServer("no-done", async (u1) => {
       const text = httpConfigText().replace("baseUrl: ${env:COUNTER_URL:-http://127.0.0.1:8080}", `baseUrls: ["${u0}", "${u1}"]`);
       const cfg = parseHttpConfig(spec, text);
-      const seq = await judge(spec, new HttpSut(spec, cfg, 10_000, 0), { count: 20, maxFailures: 2 });
+      const seq = await judge(spec, new HttpSut(spec, cfg, 10_000, {}, 0), { count: 20, maxFailures: 2 });
       const oracle = new InterpreterOracle(spec);
-      const suts = [new HttpSut(spec, cfg, 10_000, 0), new HttpSut(spec, cfg, 10_000, 1)];
+      const suts = [new HttpSut(spec, cfg, 10_000, {}, 0), new HttpSut(spec, cfg, 10_000, {}, 1)];
       const par = await runFunctionalTests(spec, oracle, suts, opts({ count: 20, maxFailures: 2 }));
       assert.equal(par.timing.jobs, 2);
       assert.deepEqual(par.cases.map((c) => [c.name, c.status, c.failure?.message, c.counterexample?.steps.length]), seq.cases.map((c) => [c.name, c.status, c.failure?.message, c.counterexample?.steps.length]));
@@ -329,7 +329,7 @@ test("http: {{worker}} is filled in base URLs, headers, paths and bodies", async
 `;
     const cfg = parseHttpConfig(spec, text);
     assert.equal(cfg.maxWorkers, Infinity);
-    await new HttpSut(spec, cfg, 2000, 3).reset(initialState(spec));
+    await new HttpSut(spec, cfg, 2000, {}, 3).reset(initialState(spec));
     assert.deepEqual(seen[0].url, "/w3/state");
     assert.equal(seen[0].auth, "t3");
     assert.deepEqual(JSON.parse(seen[0].body), { tenant: 3, tag: "w-3" });

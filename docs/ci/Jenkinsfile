@@ -1,0 +1,54 @@
+// Gatekeeper in a Jenkins declarative pipeline. Copy into your Jenkinsfile and adjust the environment block.
+// Needs an agent with git, curl, Node.js 20+ and your language runtime. Installs with scripts/install.sh,
+// pinned to a release tag; publishes JUnit (Test Result Trend) and the HTML report.
+pipeline {
+  agent any
+  options { timestamps() }
+  environment {
+    GATEKEEPER_REF = 'v1.0.0'          // pin a tag or commit you have tested with
+    SPEC           = 'gatekeeper/ticket.yaml'
+    SUT            = 'python3 gatekeeper/adapter/ticket_adapter.py'
+    PATH           = "${env.HOME}/.elan/bin:${env.HOME}/.npm-global/bin:${env.PATH}"
+  }
+  stages {
+    stage('Install Gatekeeper') {
+      steps {
+        sh '''
+          npm config set prefix "$HOME/.npm-global"
+          curl -sSfL "https://raw.githubusercontent.com/sandeep-jaiswar/gatekeeper/$GATEKEEPER_REF/scripts/install.sh" | sh
+          gatekeeper doctor
+        '''
+      }
+    }
+    stage('Prove the spec') {
+      steps {
+        sh '''
+          gatekeeper validate "$SPEC"
+          gatekeeper check "$SPEC"
+          gatekeeper ir "$SPEC" --out gatekeeper/ticket.ir.json
+          gatekeeper lean gatekeeper/ticket.ir.json --out gatekeeper/lean --native gatekeeper/native
+        '''
+      }
+    }
+    stage('Test the implementation') {
+      steps {
+        sh '''
+          mkdir -p reports
+          gatekeeper test "$SPEC" --lean gatekeeper/lean --sut "$SUT" \
+            --traces gatekeeper/traces --count 300 --min-coverage 1 \
+            --junit reports/gatekeeper.junit.xml --json reports/gatekeeper.json --html reports/gatekeeper.html \
+            --save-counterexamples reports/counterexamples
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'reports/gatekeeper.junit.xml'
+      archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+      // Needs the HTML Publisher plugin; the archived gatekeeper.html opens on its own without it.
+      publishHTML(target: [reportDir: 'reports', reportFiles: 'gatekeeper.html', reportName: 'Gatekeeper',
+                           keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
+    }
+  }
+}

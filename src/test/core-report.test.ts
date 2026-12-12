@@ -40,6 +40,6 @@ test("report: JUnit output has one testcase per trace plus the coverage case", (
   const r = buildReport(orderSpec(), traces, 0);
   const xml = junitXml(r);
   const cases = xml.match(/<testcase /g)!.length;
-  assert.equal(cases, r.outcomes.length + 1);
+  assert.equal(cases, r.outcomes.length + 1 + r.metrics.length);
   assert.match(xml, /name="transition-coverage"/);
 });
