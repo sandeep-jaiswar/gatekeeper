@@ -2,7 +2,7 @@
 // Exit codes follow docs/plan/02-core-architecture.md: 2 = proof obligation failed, 3 = native build failed,
 // 4 = a required tool is missing or misconfigured.
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const BUILD_OK = 0;
@@ -60,6 +60,26 @@ export function lakeBuild(leanDir: string): BuildResult {
   return { code: BUILD_OK, message: lake.output };
 }
 
+/**
+ * CMake arguments for Windows when the caller chose none: Ninja and the clang that ships with the Lean toolchain.
+ * That needs no Visual Studio (dumpbin, a Developer shell); the sysroot flags live in native/CMakeLists.txt.
+ * Returns an error message when Ninja is missing, because CMake would otherwise fall back to Visual Studio.
+ */
+export function windowsToolchainArgs(leanPrefix: string): { args: string[] } | { error: string } {
+  const clang = join(leanPrefix, "bin", "clang.exe");
+  if (!existsSync(clang)) {
+    return { error: `${clang} not found. Pass --cmake-arg to choose a generator and compiler (for example a Visual Studio Developer shell).` };
+  }
+  if (run("ninja", ["--version"]).missing) {
+    return {
+      error:
+        "ninja not found on PATH. On Windows `gatekeeper build` compiles with the clang that ships with Lean and needs Ninja: " +
+        "pip install ninja, or winget install Ninja-build.Ninja. Alternatively pass --cmake-arg options to choose another generator.",
+    };
+  }
+  return { args: ["-G", "Ninja", `-DCMAKE_C_COMPILER=${clang.replace(/\\/g, "/")}`] };
+}
+
 export function build(opts: BuildOptions): BuildResult {
   const leanDir = resolve(opts.lean);
   const nativeDir = resolve(opts.native);
@@ -80,8 +100,14 @@ export function build(opts: BuildOptions): BuildResult {
     ...(opts.prefix ? [`-DGK_SPEC=${opts.prefix}`] : []),
     ...(opts.cTest !== undefined ? [`-DGK_C_TEST=${opts.cTest}`] : []),
   ];
+  let cmakeArgs = opts.cmakeArgs;
+  if (process.platform === "win32" && cmakeArgs.length === 0) {
+    const win = windowsToolchainArgs(leanPrefix);
+    if ("error" in win) return { code: BUILD_CONFIG, message: win.error };
+    cmakeArgs = win.args;
+  }
   const configure = run("cmake", [
-    "-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...specArgs, ...opts.cmakeArgs,
+    "-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...specArgs, ...cmakeArgs,
   ]);
   if (configure.missing) {
     return { code: BUILD_CONFIG, message: "cmake not found on PATH." };

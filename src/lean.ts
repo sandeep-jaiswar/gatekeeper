@@ -619,11 +619,6 @@ ${upper}_API int32_t ${prefix}_step(const int64_t *state, uint32_t event, const 
     return `  case ${i}: return ${checks.join(" && ")};`;
   });
   const shim = `/* ${DO_NOT_EDIT} */
-#ifdef _WIN32
-/* windows.h must come before lean.h: lean.h includes <stdnoreturn.h>, which breaks windows.h under clang-cl. */
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
 #include "${prefix}.h"
 #include <lean/lean.h>
 
@@ -662,11 +657,15 @@ static void init_body(void) {
 }
 
 #ifdef _WIN32
-static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
-static BOOL CALLBACK init_once_cb(PINIT_ONCE once, PVOID param, PVOID *context) {
+/* One-time initialisation through kernel32. The two declarations replace <windows.h>, which the Lean toolchain's
+   own clang does not ship in full and which does not combine with lean.h under clang-cl. */
+typedef struct { void *ptr; } gk_init_once_t;
+__declspec(dllimport) int __stdcall InitOnceExecuteOnce(gk_init_once_t *once, int (__stdcall *fn)(gk_init_once_t *, void *, void **), void *param, void **context);
+static gk_init_once_t init_once = {0};
+static int __stdcall init_once_cb(gk_init_once_t *once, void *param, void **context) {
   (void)once; (void)param; (void)context;
   init_body();
-  return TRUE;
+  return 1;
 }
 int32_t ${prefix}_init(void) {
   if (!InitOnceExecuteOnce(&init_once, init_once_cb, NULL, NULL)) return 1;

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check } from "../check.js";
@@ -54,4 +54,22 @@ test("cli: --help prints usage and exits 0", () => {
   assert.equal(r.status, 0);
   assert.match(r.stdout, /gatekeeper init/);
   assert.match(r.stdout, /gatekeeper doctor/);
+});
+
+test("build: the Windows toolchain selection reports a missing compiler and uses Ninja with Lean's clang", async () => {
+  const { windowsToolchainArgs } = await import("../build.js");
+  const missing = windowsToolchainArgs(join(tmpdir(), "no-such-lean-prefix"));
+  assert.ok("error" in missing);
+  assert.match(missing.error, /clang\.exe not found/);
+  const dir = mkdtempSync(join(tmpdir(), "gk-prefix-"));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "clang.exe"), "");
+  const r = windowsToolchainArgs(dir);
+  // Ninja may be absent on the machine running the tests; either answer must be well formed.
+  if ("args" in r) {
+    assert.deepEqual(r.args.slice(0, 2), ["-G", "Ninja"]);
+    assert.ok(r.args[2].startsWith("-DCMAKE_C_COMPILER=") && !r.args[2].includes("\\"));
+  } else {
+    assert.match(r.error, /ninja not found/);
+  }
 });

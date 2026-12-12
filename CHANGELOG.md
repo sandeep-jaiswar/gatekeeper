@@ -61,4 +61,7 @@ The first release.
   `abiVersion`), written as doc comments on the generated Lean, listed in the `check`, `report` and `test` JSON
   and JUnit reports, and joined with proof status and test counts by `gatekeeper trace-matrix`
   (Markdown, CSV or JSON).
+- **Platforms:** CI runs the core, Lean, functional, native and Java jobs on Ubuntu, macOS and Windows.
+  `gatekeeper build` works on Windows without Visual Studio (Lean's bundled clang with Ninja), and the generated
+  C shim no longer includes `<windows.h>`.
 - **License:** Apache-2.0.

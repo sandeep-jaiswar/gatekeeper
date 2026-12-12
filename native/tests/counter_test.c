@@ -4,8 +4,20 @@
  *   Tick by (0..3): from RUNNING, count + by < 10 adds to count; count + by == 10 sets count = 10 and DONE.
  *   Anything else is not applied. An out-of-range parameter is not applied (param-range).
  * State slots, in IR order: phase (0 IDLE, 1 RUNNING, 2 DONE), count (0..10), armed (0 or 1). */
-#include <stdio.h>
+#include <stddef.h>
 #include <stdint.h>
+/* The clang that ships with the Lean toolchain on Windows has no hosted C headers; declare the one function used. */
+#if defined(__has_include)
+#if __has_include(<stdio.h>)
+#include <stdio.h>
+#define GK_HAVE_STDIO 1
+#endif
+#endif
+#ifndef GK_HAVE_STDIO
+int printf(const char *, ...);
+#define fprintf(stream, ...) printf(__VA_ARGS__)
+#define stderr 0
+#endif
 #include "gk_counter.h"
 
 enum { IDLE, RUNNING, DONE };
