@@ -611,3 +611,11 @@ test("http redaction: sensitive header names are redacted whatever their value",
   const cfg = parse(cfgText("http://x", "\n  headers: { Cookie: 'session=literal-cookie-value' }\n"));
   assert.ok(cfg.secrets?.includes("session=literal-cookie-value"));
 });
+
+test("http proxy: an explicit proxy ignores the environment's NO_PROXY and uses its own noProxy list", () => {
+  const target = new URL("http://127.0.0.1:9");
+  const env = { NO_PROXY: "127.0.0.1" };
+  assert.equal(proxyFor(target, { mode: "url", url: "http://proxy.corp:3128" }, env)?.host, "proxy.corp:3128");
+  assert.equal(proxyFor(target, { mode: "url", url: "http://proxy.corp:3128", noProxy: ["127.0.0.1"] }, env), undefined);
+  assert.equal(proxyFor(target, { mode: "env" }, env), undefined, "the default setting still honours NO_PROXY");
+});

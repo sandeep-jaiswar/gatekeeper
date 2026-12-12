@@ -71,8 +71,11 @@ Pinning a release, internal mirrors, proxies and a manual install are covered in
   implementation runs under `gatekeeper test` as it is.
 - **Java 21**: generator, JNI bridge, JUnit conformance test, Maven and Gradle plugins. Sample:
   `examples/java-counter` (its negative fixture must fail).
-- **Not yet**: Windows and macOS native (C library) builds in CI. Node, Python and Go code is tested through
-  generated `gatekeeper test` adapters rather than native bindings.
+- **Not yet**: native (C library) bindings for Node, Python and Go. Their code is tested through generated
+  `gatekeeper test` adapters (the JSON-lines protocol) rather than through the C library. The native C library
+  is built and its trace replay run on Linux, macOS and Windows in CI.
+- **Proof scope**: the generated proofs cover linear integer arithmetic only: `*` needs one constant operand,
+  and `/` needs a positive constant divisor. Other shapes are reported as `unsupported-shape` at `lean` time.
 
 ## Working from a clone
 
