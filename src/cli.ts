@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { printDoctor, runDoctor } from "./doctor.js";
 import { init } from "./init.js";
@@ -11,7 +12,7 @@ import { runLeanCommand } from "./lean.js";
 import { loadSpec, SpecError, Spec } from "./spec.js";
 import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } from "./traces.js";
 import { buildReport, junitXml, summaryJson } from "./report.js";
-import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
+import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests, slowestCases } from "./functional.js";
 import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
 import { ProcessSut, Sut } from "./sut.js";
 import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./adaptergen.js";
@@ -48,7 +49,8 @@ function usage(code = USAGE): never {
   gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
                       [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
-                      [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
+                      [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms] [--case-timeout ms]
+                      [--jobs N|auto]
                       [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
@@ -152,6 +154,13 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     return USAGE;
   }
   const timeout = intFlag(rest, "--timeout", 10_000);
+  const caseTimeout = intFlag(rest, "--case-timeout", 0);
+  const jobsFlag = flag(rest, "--jobs", "1")!;
+  let jobs = jobsFlag === "auto" ? Math.max(1, availableParallelism()) : Number(jobsFlag);
+  if (!Number.isSafeInteger(jobs) || jobs < 1) {
+    console.error("--jobs must be a positive integer or auto");
+    return USAGE;
+  }
   const verbose = rest.includes("--verbose");
 
   let oracle: Oracle;
@@ -194,21 +203,30 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     console.log(`oracle: Lean model ${exe} (abi 0x${want.toString(16).padStart(8, "0")}, proofs checked by lake build)`);
   }
 
-  let sut: Sut;
+  let suts: Sut[];
   if (httpConfig) {
     try {
-      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout);
+      const cfg = loadHttpConfig(spec, httpConfig);
+      if (jobs > cfg.maxWorkers) {
+        console.log(
+          cfg.maxWorkers === 1
+            ? `note: --jobs ${jobs} ignored for ${httpConfig}: the service must keep separate state per worker; name one base URL per worker (http.baseUrls) or use {{worker}} in the config to run in parallel`
+            : `note: --jobs lowered to ${cfg.maxWorkers}, the number of http.baseUrls`,
+        );
+        jobs = cfg.maxWorkers;
+      }
+      suts = Array.from({ length: jobs }, (_, w) => new HttpSut(spec, cfg, timeout, w));
     } catch (e) {
       console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
       oracle.close();
       return USAGE;
     }
   } else {
-    sut = new ProcessSut(spec, sutCmd!, timeout);
+    suts = Array.from({ length: jobs }, (_, w) => new ProcessSut(spec, sutCmd!, timeout, undefined, w));
   }
   let r;
   try {
-    r = await runFunctionalTests(spec, oracle, sut, {
+    r = await runFunctionalTests(spec, oracle, suts, {
       seed: intFlag(rest, "--seed", 42),
       count: intFlag(rest, "--count", 100),
       length: intFlag(rest, "--length", 20),
@@ -217,6 +235,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       shrink: !rest.includes("--no-shrink"),
       shrinkBudget: intFlag(rest, "--shrink-budget", 500),
       maxFailures: intFlag(rest, "--max-failures", 5),
+      caseTimeout,
       minCoverage,
       onCase: (o) => {
         if (o.status === "pass") {
@@ -234,7 +253,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     }
     throw e;
   } finally {
-    sut.close();
+    suts.forEach((x) => x.close());
     oracle.close();
   }
 
@@ -254,6 +273,10 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}; ` +
       `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
   );
+  const secs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`);
+  console.log(`time: ${secs(r.timing.wallMs)} wall, ${r.timing.jobs} ${r.timing.jobs === 1 ? "worker" : "workers"}`);
+  const slow = slowestCases(r, 3);
+  if (slow.length > 0) console.log(`slowest cases: ${slow.map((o) => `${o.name} ${secs(o.timing!.ms)}`).join(", ")}`);
   if (r.failed > 0 || r.traceErrors > 0) return DIVERGES;
   if (!r.coverageOk) {
     console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);

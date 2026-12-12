@@ -21,6 +21,8 @@ export interface Sut {
   reset(state: State): Promise<void>;
   step(event: string, params: Params): Promise<SutStep>;
   close(): void;
+  // Gives up on the request in flight (a case ran past --case-timeout): the next request starts afresh.
+  abort?(): void;
 }
 
 // The SUT broke the protocol, crashed, timed out or reported an error. It is a test failure, never an
@@ -85,7 +87,9 @@ function parseAnswer(line: string): Record<string, unknown> {
 }
 
 // A SUT started from a shell command line. It is restarted after a crash or a timeout, so one bad test
-// case does not fail the rest of the run.
+// case does not fail the rest of the run. With `--jobs N` each worker has its own process; the process sees
+// its worker number (0 to N-1) in the environment variable GATEKEEPER_WORKER, for any per-worker resource
+// (a scratch database, a port) it needs.
 export class ProcessSut implements Sut {
   private proc: LineProcess | undefined;
 
@@ -94,10 +98,14 @@ export class ProcessSut implements Sut {
     readonly command: string,
     private timeoutMs = 10_000,
     private cwd?: string,
+    readonly worker?: number,
   ) {}
 
   private live(): LineProcess {
-    if (!this.proc || !this.proc.alive) this.proc = new LineProcess("SUT", this.command, [], { shell: true, cwd: this.cwd });
+    if (!this.proc || !this.proc.alive) {
+      const env = this.worker === undefined ? undefined : { ...process.env, GATEKEEPER_WORKER: String(this.worker) };
+      this.proc = new LineProcess("SUT", this.command, [], { shell: true, cwd: this.cwd, env });
+    }
     return this.proc;
   }
 
@@ -121,6 +129,10 @@ export class ProcessSut implements Sut {
     const o = await this.call({ op: "step", event, params: encodeParams(this.spec, event, params) });
     if (typeof o.applied !== "boolean") throw new SutError(`step answer needs "applied": true or false, got ${JSON.stringify(o)}`);
     return { applied: o.applied, state: decodeSutState(this.spec, o.state) };
+  }
+
+  abort(): void {
+    this.proc?.kill();
   }
 
   close(): void {

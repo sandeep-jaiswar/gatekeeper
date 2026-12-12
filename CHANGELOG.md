@@ -21,4 +21,8 @@ The first release.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
+- **Parallel tests and timings:** `test --jobs N|auto` runs cases on N workers (a SUT process each, one shared
+  oracle; HTTP needs `baseUrls` or `{{worker}}`), with verdicts, counterexamples and reports identical for any N.
+  `--case-timeout` fails a hung case. JSON and JUnit reports carry per-case timings, and the console prints the
+  total time and the slowest cases.
 - **License:** Apache-2.0.

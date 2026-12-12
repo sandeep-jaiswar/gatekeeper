@@ -51,7 +51,22 @@ Failures and limits:
 | `--no-shrink` | | report failures without minimising them |
 | `--shrink-budget N` | 500 | maximum re-runs spent shrinking one failure |
 | `--timeout ms` | 10000 | per request to your adapter or service |
+| `--case-timeout ms` | 0 (none) | total SUT time allowed for one scenario; a scenario that runs past it fails and its SUT is restarted, so a hung service fails the case, not the run |
 | `--min-coverage 0..1` | 1 | required transition coverage; below it, exit 8 |
+
+Speed:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--jobs N` | 1 | run N scenarios at the same time; `auto` uses the CPU count |
+
+With `--sut`, each worker starts its own copy of your command (its worker number, 0 to N-1, is in the
+environment variable `GATEKEEPER_WORKER`), so the copies must not share state such as a database file. The
+oracle is one process shared by all workers. With `--http`, the service has to keep separate state per worker,
+so `--jobs` is ignored (with a note) unless the config names one base URL per worker or uses `{{worker}}`; see
+[HTTP Adapter](Adapter-HTTP#parallel-runs). Results do not depend on N: the scenarios, the seeds, the order of
+the output, the `--max-failures` cut, the counterexamples and the reports (apart from the timing fields) are
+the same for `--jobs 1` and `--jobs 8`.
 
 Output:
 

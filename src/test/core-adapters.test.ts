@@ -275,3 +275,66 @@ test("http: JSON paths read keys, indices and quoted keys", () => {
   assert.equal(jsonPath(doc, "$.a.missing.x"), undefined);
   assert.deepEqual(jsonPath(doc, "$"), doc);
 });
+
+// ---- parallel HTTP workers ----------------------------------------------------------------------------
+
+test("http: --jobs needs a config that isolates state per worker (baseUrls or {{worker}})", () => {
+  const spec = counter();
+  assert.equal(parseHttpConfig(spec, httpConfigText()).maxWorkers, 1);
+  assert.equal(parseHttpConfig(spec, httpConfigText().replace("baseUrl: ${env:COUNTER_URL:-http://127.0.0.1:8080}", "baseUrls: [http://a/, http://b]")).maxWorkers, 2);
+  const cfg = parseHttpConfig(spec, httpConfigText().replace("${env:COUNTER_URL:-http://127.0.0.1:8080}", "http://127.0.0.1:808{{worker}}"));
+  assert.equal(cfg.maxWorkers, Infinity);
+  assert.equal(cfg.baseUrls, undefined);
+  assert.throws(() => parseHttpConfig(spec, httpConfigText().replace("baseUrl:", "baseUrls: []\n  baseUrl:")), /baseUrls must be a non-empty list/);
+});
+
+test("http: each worker talks to its own base URL, and the result is the same as one worker", async () => {
+  const spec = counter();
+  await withServer("no-done", async (u0) =>
+    withServer("no-done", async (u1) => {
+      const text = httpConfigText().replace("baseUrl: ${env:COUNTER_URL:-http://127.0.0.1:8080}", `baseUrls: ["${u0}", "${u1}"]`);
+      const cfg = parseHttpConfig(spec, text);
+      const seq = await judge(spec, new HttpSut(spec, cfg, 10_000, 0), { count: 20, maxFailures: 2 });
+      const oracle = new InterpreterOracle(spec);
+      const suts = [new HttpSut(spec, cfg, 10_000, 0), new HttpSut(spec, cfg, 10_000, 1)];
+      const par = await runFunctionalTests(spec, oracle, suts, opts({ count: 20, maxFailures: 2 }));
+      assert.equal(par.timing.jobs, 2);
+      assert.deepEqual(par.cases.map((c) => [c.name, c.status, c.failure?.message, c.counterexample?.steps.length]), seq.cases.map((c) => [c.name, c.status, c.failure?.message, c.counterexample?.steps.length]));
+      assert.equal(seq.failed, 2);
+    }),
+  );
+});
+
+test("http: {{worker}} is filled in base URLs, headers, paths and bodies", async () => {
+  const spec = counter();
+  const seen: { url: string; auth: string | null; body: string }[] = [];
+  const { createServer } = await import("node:http");
+  const server = createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      seen.push({ url: req.url ?? "", auth: req.headers["x-tenant"] as string | null, body: b });
+      res.writeHead(204).end();
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const text = `http:
+  baseUrl: http://127.0.0.1:${port}
+  headers: { X-Tenant: "t{{worker}}" }
+  reset: { method: PUT, path: "/w{{worker}}/state", body: { tenant: "{{worker}}", tag: "w-{{worker}}" } }
+  events: { Start: { path: /s }, Tick: { path: /t } }
+  state: { fields: { phase: $.a, count: $.b, armed: $.c } }
+`;
+    const cfg = parseHttpConfig(spec, text);
+    assert.equal(cfg.maxWorkers, Infinity);
+    await new HttpSut(spec, cfg, 2000, 3).reset(initialState(spec));
+    assert.deepEqual(seen[0].url, "/w3/state");
+    assert.equal(seen[0].auth, "t3");
+    assert.deepEqual(JSON.parse(seen[0].body), { tenant: 3, tag: "w-3" });
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});

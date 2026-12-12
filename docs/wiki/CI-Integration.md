@@ -138,6 +138,12 @@ way, add `gatekeeper/lean/.lake/` to `.gitignore`.
 
 ## Time and cost
 
+- `--jobs auto` (or `--jobs 4`) runs scenarios in parallel, one SUT process per worker. Verdicts and reports do
+  not change with the number of workers, so it is safe to turn on. HTTP services need `baseUrls` or
+  `{{worker}}` in the config first ([HTTP Adapter](Adapter-HTTP#parallel-runs)). Add `--case-timeout 30000` so a
+  hung service fails one scenario instead of stalling the job. The JUnit `time` attributes and the JSON `timing`
+  block show which scenarios dominate the run.
+
 - The first run downloads the Lean release (a few minutes). Cached runs prove a typical spec in seconds.
 - Test runs take seconds for hundreds of scenarios against an in-process adapter. HTTP runs are bounded by
   your service's latency.

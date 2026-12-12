@@ -10,6 +10,12 @@
 //   4. Shrinking: a failing case is reduced (fewer steps, then simpler parameters) to a minimal counterexample,
 //      every candidate re-judged by the oracle, so the counterexample is always a correct test.
 //   5. Coverage: which spec transitions the executed cases exercise.
+//
+// Parallel runs (`--jobs N`): cases are handed out in order to N workers, each with its own SUT; the oracle is
+// shared (the Lean oracle answers every request from the state in it, so one process can serve all workers).
+// Outcomes are kept in case order, and the --max-failures cut is applied as if the cases ran one after another,
+// so the verdicts, the counterexamples and the reports (apart from the timings) do not depend on N.
+import { performance } from "node:perf_hooks";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SpecError } from "./errors.js";
@@ -60,6 +66,16 @@ export interface Counterexample {
   attempts: number;
 }
 
+// Wall-clock milliseconds spent on one case. `ms` is the whole case; the parts: asking the oracle, resetting
+// the SUT, the SUT's steps, and shrinking a failure.
+export interface CaseTiming {
+  ms: number;
+  oracleMs: number;
+  resetMs: number;
+  stepsMs: number;
+  shrinkMs: number;
+}
+
 export interface CaseOutcome {
   name: string;
   source: CaseSource;
@@ -69,6 +85,26 @@ export interface CaseOutcome {
   status: "pass" | "fail" | "trace-error";
   failure?: Failure;
   counterexample?: Counterexample;
+  timing?: CaseTiming;
+}
+
+// SUT time per event, summed over the executed cases (shrink runs not included).
+export interface EventTiming {
+  steps: number;
+  totalMs: number;
+  maxMs: number;
+}
+
+export interface RunTiming {
+  wallMs: number;
+  jobs: number;
+  events: Record<string, EventTiming>;
+}
+
+// Where runOnSut reports the time it spent.
+export interface SutTiming {
+  resetMs: number;
+  steps: { event: string; ms: number }[];
 }
 
 export interface FunctionalOptions {
@@ -82,6 +118,9 @@ export interface FunctionalOptions {
   minCoverage: number;
   // Stop executing new cases after this many failures (each is still shrunk). 0 = never stop.
   maxFailures: number;
+  // A case whose SUT calls take longer than this in total fails, and its worker's SUT is restarted. 0 = no limit.
+  caseTimeout?: number;
+  // Called once per case, in case order, whatever the number of workers.
   onCase?: (o: CaseOutcome) => void;
 }
 
@@ -98,6 +137,7 @@ export interface FunctionalResult {
   coverage: number;
   minCoverage: number;
   coverageOk: boolean;
+  timing: RunTiming;
 }
 
 // ---- formatting ----------------------------------------------------------------------------------
@@ -193,23 +233,55 @@ function diffFields(spec: Spec, want: State, got: State): string[] {
   return spec.fields.filter((f) => want[f.name] !== got[f.name]).map((f) => f.name);
 }
 
-// Replays expected steps through the SUT. Returns the first divergence, or undefined when every step matches.
-export async function runOnSut(spec: Spec, sut: Sut, init: State, expected: TraceStep[]): Promise<Failure | undefined> {
+export interface RunLimits {
+  // Total milliseconds the SUT may take for the case (reset and every step); 0 or undefined = no limit.
+  caseTimeout?: number;
+  timing?: SutTiming;
+}
+
+// Waits for a SUT call, but not past the case deadline: then the SUT is told to abort and the call fails.
+async function beforeDeadline<T>(sut: Sut, call: Promise<T>, deadline: number | undefined, limit: number): Promise<T> {
+  if (deadline === undefined) return call;
+  call.catch(() => undefined); // an aborted call rejects after the race is decided
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      sut.abort?.();
+      reject(new SutError(`the case did not finish within ${limit} ms (--case-timeout)`));
+    }, Math.max(0, deadline - performance.now()));
+  });
   try {
-    await sut.reset(init);
+    return await Promise.race([call, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Replays expected steps through the SUT. Returns the first divergence, or undefined when every step matches.
+export async function runOnSut(spec: Spec, sut: Sut, init: State, expected: TraceStep[], limits: RunLimits = {}): Promise<Failure | undefined> {
+  const limit = limits.caseTimeout ?? 0;
+  const deadline = limit > 0 ? performance.now() + limit : undefined;
+  const t0 = performance.now();
+  try {
+    await beforeDeadline(sut, sut.reset(init), deadline, limit);
   } catch (e) {
     if (e instanceof SutError) return { step: -1, message: `reset to ${showState(spec, init)}: ${e.message}` };
     throw e;
+  } finally {
+    if (limits.timing) limits.timing.resetMs += performance.now() - t0;
   }
   for (let i = 0; i < expected.length; i++) {
     const s = expected[i];
     const call = showCall(s.event, s.params);
     let got;
+    const t1 = performance.now();
     try {
-      got = await sut.step(s.event, s.params);
+      got = await beforeDeadline(sut, sut.step(s.event, s.params), deadline, limit);
     } catch (e) {
       if (e instanceof SutError) return { step: i, event: s.event, params: s.params, expected: s.expect, message: `step ${i} ${call}: ${e.message}` };
       throw e;
+    } finally {
+      limits.timing?.steps.push({ event: s.event, ms: performance.now() - t1 });
     }
     const fields = diffFields(spec, s.expect.state, got.state);
     if (got.applied !== s.expect.applied || fields.length > 0) {
@@ -259,6 +331,7 @@ export async function shrink(
   inputs: TestInput[],
   failure: Failure,
   budget: number,
+  caseTimeout = 0,
 ): Promise<Counterexample> {
   const cut = (xs: TestInput[], f: Failure) => xs.slice(0, Math.max(0, f.step + 1));
   let best = cut(inputs, failure);
@@ -269,7 +342,7 @@ export async function shrink(
     if (attempts >= budget) return undefined;
     attempts++;
     const exp = await deriveExpected(spec, oracle, init, cand);
-    return runOnSut(spec, sut, init, exp.steps);
+    return runOnSut(spec, sut, init, exp.steps, { caseTimeout });
   };
 
   // 1. Remove chunks of steps, halving the chunk size when no chunk can go.
@@ -321,41 +394,112 @@ export async function shrink(
 const stepsEqual = (spec: Spec, a: TraceStep, b: TraceStep): boolean =>
   a.expect.applied === b.expect.applied && sameState(spec, a.expect.state, b.expect.state);
 
-export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, opts: FunctionalOptions): Promise<FunctionalResult> {
+// One case, start to finish, on one worker's SUT: expected results, the run, and shrinking a failure.
+async function runCase(spec: Spec, oracle: Oracle, sut: Sut, c: TestCase, opts: FunctionalOptions): Promise<{ outcome: CaseOutcome; sut: SutTiming }> {
+  const t0 = performance.now();
+  const sutTiming: SutTiming = { resetMs: 0, steps: [] };
+  const exp = await deriveExpected(spec, oracle, c.init, c.inputs);
+  const oracleMs = performance.now() - t0;
+  let outcome: CaseOutcome;
+  let shrinkMs = 0;
+  // A hand-written trace whose expectations contradict the proved model is the trace's fault, not the SUT's.
+  const wrong = c.stated?.findIndex((s, i) => !stepsEqual(spec, s, exp.steps[i])) ?? -1;
+  if (c.stated && wrong !== -1) {
+    const s = c.stated[wrong];
+    const e = exp.steps[wrong];
+    outcome = {
+      name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: "trace-error",
+      failure: {
+        step: wrong, event: s.event, params: s.params, expected: e.expect,
+        message: `step ${wrong} ${showCall(s.event, s.params)}: the trace expects applied=${s.expect.applied} ${showState(spec, s.expect.state)}, the Lean model gives applied=${e.expect.applied} ${showState(spec, e.expect.state)}`,
+      },
+    };
+  } else {
+    const failure = await runOnSut(spec, sut, c.init, exp.steps, { caseTimeout: opts.caseTimeout, timing: sutTiming });
+    outcome = { name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: failure ? "fail" : "pass", failure };
+    if (failure && opts.shrink) {
+      const t1 = performance.now();
+      outcome.counterexample = await shrink(spec, oracle, sut, c.init, c.inputs, failure, opts.shrinkBudget, opts.caseTimeout ?? 0);
+      shrinkMs = performance.now() - t1;
+    }
+  }
+  const stepsMs = sutTiming.steps.reduce((a, x) => a + x.ms, 0);
+  outcome.timing = { ms: performance.now() - t0, oracleMs, resetMs: sutTiming.resetMs, stepsMs, shrinkMs };
+  return { outcome, sut: sutTiming };
+}
+
+// `sut` is one SUT, or one per worker: with N SUTs, N cases run at a time. Every SUT must be the same
+// program, each with state of its own.
+export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut | Sut[], opts: FunctionalOptions): Promise<FunctionalResult> {
+  const started = performance.now();
+  const suts = Array.isArray(sut) ? sut : [sut];
+  if (suts.length === 0) throw new Error("runFunctionalTests needs at least one SUT");
   const { cases, traceErrors } = generateCases(spec, opts);
   const outcomes: CaseOutcome[] = [...traceErrors];
   traceErrors.forEach((o) => opts.onCase?.(o));
-  const covered = new Set<number>();
-  let failures = 0;
 
-  for (const c of cases) {
-    if (opts.maxFailures > 0 && failures >= opts.maxFailures) break;
-    const exp = await deriveExpected(spec, oracle, c.init, c.inputs);
-    let outcome: CaseOutcome;
-    // A hand-written trace whose expectations contradict the proved model is the trace's fault, not the SUT's.
-    const wrong = c.stated?.findIndex((s, i) => !stepsEqual(spec, s, exp.steps[i])) ?? -1;
-    if (c.stated && wrong !== -1) {
-      const s = c.stated[wrong];
-      const e = exp.steps[wrong];
-      outcome = {
-        name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: "trace-error",
-        failure: {
-          step: wrong, event: s.event, params: s.params, expected: e.expect,
-          message: `step ${wrong} ${showCall(s.event, s.params)}: the trace expects applied=${s.expect.applied} ${showState(spec, s.expect.state)}, the Lean model gives applied=${e.expect.applied} ${showState(spec, e.expect.state)}`,
-        },
-      };
-    } else {
-      exp.transitions.forEach((t) => covered.add(t));
-      const failure = await runOnSut(spec, sut, c.init, exp.steps);
-      outcome = { name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: failure ? "fail" : "pass", failure };
-      if (failure) {
-        failures++;
-        if (opts.shrink) outcome.counterexample = await shrink(spec, oracle, sut, c.init, c.inputs, failure, opts.shrinkBudget);
+  // Results by case index. A case that threw (an oracle failure) ends the run, as it would sequentially,
+  // unless --max-failures cuts the run before that case.
+  type Slot = { outcome: CaseOutcome; sut: SutTiming } | { error: unknown };
+  const slots: (Slot | undefined)[] = new Array(cases.length);
+  const failedAt: number[] = [];
+  let next = 0;
+  let firstError = Number.POSITIVE_INFINITY;
+  const limited = opts.maxFailures > 0;
+  // Case i is not started when finished cases before it already reach --max-failures (a sequential run would
+  // have stopped before i), or when an earlier case threw.
+  const blocked = (i: number) => i > firstError || (limited && failedAt.filter((j) => j < i).length >= opts.maxFailures);
+
+  // Outcomes are kept, and reported, strictly in case order.
+  let kept = 0;
+  let failures = 0;
+  let stopped = false;
+  let fatal: { error: unknown } | undefined;
+  const covered = new Set<number>();
+  const events: Record<string, EventTiming> = {};
+  const flush = () => {
+    while (!stopped && kept < cases.length && slots[kept] !== undefined) {
+      const slot = slots[kept]!;
+      if (limited && failures >= opts.maxFailures) stopped = true;
+      else if ("error" in slot) {
+        stopped = true;
+        fatal = slot;
+      } else {
+        const o = slot.outcome;
+        if (o.status !== "trace-error") o.transitions.forEach((t) => covered.add(t));
+        if (o.status === "fail") failures++;
+        for (const st of slot.sut.steps) {
+          const e = (events[st.event] ??= { steps: 0, totalMs: 0, maxMs: 0 });
+          e.steps++;
+          e.totalMs += st.ms;
+          e.maxMs = Math.max(e.maxMs, st.ms);
+        }
+        outcomes.push(o);
+        opts.onCase?.(o);
+        kept++;
       }
     }
-    outcomes.push(outcome);
-    opts.onCase?.(outcome);
-  }
+  };
+
+  const worker = async (w: number): Promise<void> => {
+    for (;;) {
+      const i = next;
+      if (i >= cases.length || blocked(i)) return;
+      next++;
+      try {
+        const r = await runCase(spec, oracle, suts[w], cases[i], opts);
+        slots[i] = r;
+        if (r.outcome.status === "fail") failedAt.push(i);
+      } catch (e) {
+        slots[i] = { error: e };
+        firstError = Math.min(firstError, i);
+      }
+      flush();
+    }
+  };
+  await Promise.all(suts.map((_, w) => worker(w)));
+  flush();
+  if (fatal) throw fatal.error;
 
   const total = spec.transitions.length;
   const coverage = total === 0 ? 1 : covered.size / total;
@@ -372,7 +516,18 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
     coverage,
     minCoverage: opts.minCoverage,
     coverageOk: coverage + 1e-12 >= opts.minCoverage,
+    timing: { wallMs: performance.now() - started, jobs: suts.length, events },
   };
+}
+
+// The slowest cases, slowest first (ties in case order).
+export function slowestCases(r: FunctionalResult, n = 5): CaseOutcome[] {
+  return r.cases
+    .map((o, i) => ({ o, i }))
+    .filter((x) => x.o.timing !== undefined)
+    .sort((a, b) => b.o.timing!.ms - a.o.timing!.ms || a.i - b.i)
+    .slice(0, n)
+    .map((x) => x.o);
 }
 
 // ---- reports ---------------------------------------------------------------------------------------
@@ -392,25 +547,29 @@ export function describeCounterexample(spec: Spec, cx: Counterexample): string[]
   return lines;
 }
 
+const seconds = (ms: number): string => (ms / 1000).toFixed(3);
+const round = (ms: number): number => Number(ms.toFixed(1));
+
 export function functionalJunit(spec: Spec, r: FunctionalResult): string {
   const cls = `gatekeeper.test.${xmlEscape(r.spec)}`;
   const cases = r.cases.map((o) => {
     const name = xmlEscape(o.where ? `${o.where} ${o.name}` : o.name);
-    if (!o.failure) return `    <testcase classname="${cls}" name="${name}"/>`;
+    const time = ` time="${seconds(o.timing?.ms ?? 0)}"`;
+    if (!o.failure) return `    <testcase classname="${cls}" name="${name}"${time}/>`;
     const body = o.counterexample ? describeCounterexample(spec, o.counterexample).join("\n") : o.failure.message;
     const kind = o.status === "trace-error" ? "trace-error" : "divergence";
-    return `    <testcase classname="${cls}" name="${name}"><failure type="${kind}" message="${xmlEscape(o.failure.message)}">${xmlEscape(body)}</failure></testcase>`;
+    return `    <testcase classname="${cls}" name="${name}"${time}><failure type="${kind}" message="${xmlEscape(o.failure.message)}">${xmlEscape(body)}</failure></testcase>`;
   });
   const covMsg = `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal}), required ${(r.minCoverage * 100).toFixed(1)}%`;
   cases.push(
     r.coverageOk
-      ? `    <testcase classname="${cls}" name="transition-coverage"/>`
-      : `    <testcase classname="${cls}" name="transition-coverage"><failure message="${xmlEscape(covMsg)}"/></testcase>`,
+      ? `    <testcase classname="${cls}" name="transition-coverage" time="0.000"/>`
+      : `    <testcase classname="${cls}" name="transition-coverage" time="0.000"><failure message="${xmlEscape(covMsg)}"/></testcase>`,
   );
   const failures = r.failed + r.traceErrors + (r.coverageOk ? 0 : 1);
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<testsuite name="${cls}" tests="${r.cases.length + 1}" failures="${failures}">`,
+    `<testsuite name="${cls}" tests="${r.cases.length + 1}" failures="${failures}" time="${seconds(r.timing.wallMs)}">`,
     `  <properties><property name="oracle" value="${xmlEscape(r.oracle)}"/></properties>`,
     ...cases,
     `</testsuite>`,
@@ -452,6 +611,27 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
               message: o.counterexample.failure.message,
             },
           })),
+        // Everything above is the same for every --jobs. Timings are wall-clock milliseconds and vary run to run.
+        timing: {
+          wallMs: round(r.timing.wallMs),
+          jobs: r.timing.jobs,
+          events: Object.fromEntries(
+            Object.entries(r.timing.events).map(([k, e]) => [k, { steps: e.steps, totalMs: round(e.totalMs), maxMs: round(e.maxMs) }]),
+          ),
+          cases: r.cases.map((o) => ({
+            case: o.name,
+            source: o.source,
+            where: o.where,
+            status: o.status,
+            steps: o.steps,
+            ms: round(o.timing?.ms ?? 0),
+            oracleMs: round(o.timing?.oracleMs ?? 0),
+            resetMs: round(o.timing?.resetMs ?? 0),
+            stepsMs: round(o.timing?.stepsMs ?? 0),
+            shrinkMs: round(o.timing?.shrinkMs ?? 0),
+          })),
+          slowest: slowestCases(r).map((o) => ({ case: o.name, ms: round(o.timing!.ms) })),
+        },
       },
       null,
       2,
