@@ -13,6 +13,11 @@ The first release.
 - **Checking and proving:** `check` (bounded exhaustive or sampled state search), `ir`, and `lean`, which
   generates a Lean 4 model and proves that the initial state satisfies the invariants, that every transition
   preserves them and that the transitions are deterministic. Lean is pinned to `leanprover/lean4:v4.36.0`.
+- **Proof diagnostics:** a failed proof is explained in spec terms: which invariant is broken by which
+  transition, with a reachable counterexample trace, or, when the invariant is true but not inductive, an
+  unreachable state and a hint to add a supporting invariant. `lean` prints proof time (total and per module;
+  `--profile` per theorem), keeps the raw Lean output in a log file (`--verbose` prints it) and writes
+  `--json`. Exit code 3 is unchanged.
 - **Functional testing:** `test` runs witness scenarios for every transition, seeded random walks and your
   own traces against your implementation, with the proved Lean model as the oracle (cross-checked against a
   reference interpreter), shrinks failures to minimal counterexamples, and writes JUnit and JSON reports.

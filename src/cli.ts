@@ -54,7 +54,7 @@ function usage(code = USAGE): never {
                       [--junit out.xml] [--json out.json] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
-  gatekeeper lean     <ir.json> --out lean --native native
+  gatekeeper lean     <ir.json> --out lean --native native [--no-prove] [--verbose] [--profile] [--json out.json]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(code);
 }

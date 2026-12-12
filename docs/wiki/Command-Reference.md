@@ -12,7 +12,7 @@ All commands take the spec file first. See [[Reading Results|Reading-Results]] f
 | `gatekeeper validate <spec.yaml> [--format text\|json\|github]` | parses and type-checks the spec; errors read `file:line:col: [rule] message`. `--format json` prints `{ok, diagnostics: [{file, line, column, rule, message, path}]}` on stdout; `--format github` prints `::error` annotations (also printed automatically when `GITHUB_ACTIONS=true`) |
 | `gatekeeper check <spec.yaml> [--depth N]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path |
 | `gatekeeper ir <spec.yaml> [--out <file.json>]` | writes the IR that the generators read |
-| `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
+| `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove] [--verbose] [--profile] [--json out.json]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
 | `gatekeeper adapter <spec.yaml> --lang node\|python\|go --out <dir> [--name <Pascal>]` | generates a typed adapter; your model file is written once and never overwritten |
 | `gatekeeper test <spec.yaml> (--sut "<cmd>" \| --http <map.yaml>) [options]` | tests your implementation against the proved model |
 
