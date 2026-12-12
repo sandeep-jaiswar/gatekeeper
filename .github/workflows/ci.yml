@@ -403,6 +403,31 @@ jobs:
           node dist/cli.js test spec/counter.yaml --traces examples/java-counter/traces --count 200 \
             --sut "java -cp examples/java-counter/target/classes com.example.counter.gate.CounterTestAdapter com.example.counter.CounterImpl"
 
+  java-native-bundle:
+    # The bundled native path: the JNI library and the Lean runtime loaded from a jar with no java.library.path,
+    # for a cold start, a warm start and a start after the cached runtime was damaged. Linux x64 for now.
+    name: Java bundled native library (ubuntu)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
+      - name: lake build (produces the Lean C output the native build compiles)
+        working-directory: lean
+        run: lake build
+      - name: install the code generator and the Maven plugin locally (not published)
+        run: mvn -B -f adapters/java/pom.xml install -DskipTests
+      - name: bundled native library, three starts (cold, warm, damaged cache)
+        run: bash examples/java-counter/native-bundle-check.sh
+
   gradle-plugin:
     # The Gradle plugin's tests (Gradle TestKit). It needs the code generator in the local Maven repository first.
     name: Gradle plugin tests (ubuntu)

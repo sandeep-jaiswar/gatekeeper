@@ -100,7 +100,14 @@ final class JavaSources {
             import java.nio.file.Files;
             import java.nio.file.Path;
             import java.nio.file.StandardCopyOption;
+            import java.security.MessageDigest;
+            import java.security.NoSuchAlgorithmException;
+            import java.util.ArrayList;
+            import java.util.Comparator;
+            import java.util.HexFormat;
+            import java.util.List;
             import java.util.Locale;
+            import java.util.stream.Stream;
 
             """;
 
@@ -285,18 +292,11 @@ final class JavaSources {
                     static synchronized void load() {
                         if (loaded) return;
                         String file = System.mapLibraryName(LIBRARY);
-                        String resource = "META-INF/native/" + platform() + "/" + file;
-                        try (InputStream in = {{bridge}}.class.getClassLoader().getResourceAsStream(resource)) {
-                            if (in != null) {
-                                Path tmp = Files.createTempFile("gatekeeper-", "-" + file);
-                                tmp.toFile().deleteOnExit();
-                                Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
-                                System.load(tmp.toAbsolutePath().toString());
-                            } else {
-                                System.loadLibrary(LIBRARY);
-                            }
-                        } catch (IOException e) {
-                            throw new UncheckedIOException("cannot extract " + resource, e);
+                        String dir = "META-INF/native/" + platform() + "/";
+                        if ({{bridge}}.class.getClassLoader().getResource(dir + file) != null) {
+                            loadBundled(dir, file);
+                        } else {
+                            System.loadLibrary(LIBRARY);
                         }
                         long abi = Integer.toUnsignedLong(nativeAbiVersion());
                         if (abi != ABI_VERSION) {
@@ -350,6 +350,101 @@ final class JavaSources {
 
                     static {{state}} decode(long[] v) {
                         return new {{state}}({{decode}});
+                    }
+
+                    /**
+                     * Loads the bundled runtime libraries, then the JNI library, from a per-user cache directory keyed by
+                     * a digest of the JNI library, so a rebuilt library gets a new directory. The JNI library needs the
+                     * runtime loaded first, so the runtime comes first in the load order. An entry is reused only when
+                     * every file is present at its bundled size. Otherwise the files are copied into a temporary directory
+                     * and moved into place, so a concurrent JVM never sees a partial copy.
+                     */
+                    private static void loadBundled(String dir, String file) {
+                        ClassLoader cl = {{bridge}}.class.getClassLoader();
+                        List<String> names = new ArrayList<>(List.of(runtimeLibraries()));
+                        names.add(file);
+                        Path root = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native",
+                                LIBRARY + "-" + digest(readBundled(cl, dir + file)));
+                        try {
+                            if (!cached(root, cl, dir, names)) {
+                                Files.createDirectories(root.getParent());
+                                Path tmp = Files.createTempDirectory(root.getParent(), root.getFileName() + ".tmp");
+                                try {
+                                    for (String n : names) copyBundled(cl, dir + n, tmp.resolve(n));
+                                    if (Files.exists(root)) deleteTree(root); // the check above found this entry damaged
+                                    try {
+                                        Files.move(tmp, root, StandardCopyOption.ATOMIC_MOVE);
+                                    } catch (IOException raced) {
+                                        // Another JVM moved a complete copy into place first; checked below.
+                                    }
+                                } finally {
+                                    deleteTree(tmp);
+                                }
+                                if (!cached(root, cl, dir, names)) {
+                                    throw new IllegalStateException("gatekeeper native cache " + root + " is incomplete");
+                                }
+                            }
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot cache the bundled native libraries in " + root, e);
+                        }
+                        for (String n : names) System.load(root.resolve(n).toAbsolutePath().toString());
+                    }
+
+                    private static boolean cached(Path root, ClassLoader cl, String dir, List<String> names) throws IOException {
+                        for (String n : names) {
+                            Path p = root.resolve(n);
+                            if (!Files.isRegularFile(p) || Files.size(p) != bundledSize(cl, dir + n)) return false;
+                        }
+                        return true;
+                    }
+
+                    private static long bundledSize(ClassLoader cl, String resource) {
+                        try {
+                            return cl.getResource(resource).openConnection().getContentLengthLong();
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot read the size of " + resource, e);
+                        }
+                    }
+
+                    private static byte[] readBundled(ClassLoader cl, String resource) {
+                        try (InputStream in = cl.getResourceAsStream(resource)) {
+                            if (in == null) throw new IllegalStateException("missing bundled " + resource);
+                            return in.readAllBytes();
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot read " + resource, e);
+                        }
+                    }
+
+                    private static void copyBundled(ClassLoader cl, String resource, Path target) throws IOException {
+                        try (InputStream in = cl.getResourceAsStream(resource)) {
+                            if (in == null) throw new IllegalStateException("missing bundled " + resource);
+                            Files.copy(in, target);
+                        }
+                    }
+
+                    private static String digest(byte[] bytes) {
+                        try {
+                            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0, 16);
+                        } catch (NoSuchAlgorithmException e) {
+                            throw new IllegalStateException("SHA-256 is not available", e);
+                        }
+                    }
+
+                    private static void deleteTree(Path p) {
+                        if (!Files.exists(p)) return;
+                        try (Stream<Path> walk = Files.walk(p)) {
+                            walk.sorted(Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                        } catch (IOException ignored) {
+                            // A leftover temporary directory is harmless; the next load writes a new one.
+                        }
+                    }
+
+                    /** Runtime libraries the JNI library links against, in load order (the names the Maven and Gradle plugins bundle). */
+                    private static String[] runtimeLibraries() {
+                        String p = platform();
+                        if (p.startsWith("win")) return new String[] {"libleanshared.dll", "libInit_shared.dll"};
+                        if (p.startsWith("osx")) return new String[] {"libleanshared.dylib", "libInit_shared.dylib"};
+                        return new String[] {"libleanshared.so"};
                     }
 
                     private static String platform() {
