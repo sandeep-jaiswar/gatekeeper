@@ -36,6 +36,13 @@ The first release.
   fields the service exposes while the model tracks the rest; `test --reset initial` (and `http.reset.to`,
   inferred for a reset without state) reaches other start states by replaying a shortest event path, and
   reports unreachable ones as not run. Reports name the fields not observed. Opt-in, protocol version unchanged.
+- **HTTP adapter for corporate networks:** optional `auth` (OAuth 2.0 client credentials with a cached,
+  early-refreshed token; static bearer or basic), `tls` (CA bundle, mutual TLS with a passphrase from the
+  environment, a loud `insecureSkipVerify`), `proxy` and the standard `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`
+  variables, `retry` with exponential backoff and jitter (idempotent requests only unless an event sets
+  `retry: true`) and `timeoutMs`. Credentials, `Authorization`/`Cookie`-style headers and `${env:...}` values
+  in headers, bodies and paths are redacted (`***`) from every message, report and counterexample file.
+  The adapter now uses `node:http`/`node:https` instead of `fetch`; existing configs behave as before.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Coverage measures:** `test` and `report` also measure guard coverage (decisions, conditions, comparison edges),
   a simplified MC/DC, rejected events, invariant coverage and field-value coverage, each listed with its uncovered

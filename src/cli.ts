@@ -249,7 +249,7 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
         );
         jobs = cfg.maxWorkers;
       }
-      suts = Array.from({ length: jobs }, (_, w) => new HttpSut(spec, cfg, timeout, caps, w));
+      suts = Array.from({ length: jobs }, (_, w) => new HttpSut(spec, cfg, timeout, caps, w, { log: verbose && w === 0 ? (l) => console.log(l) : undefined, warn: w === 0 ? undefined : () => undefined }));
     } catch (e) {
       console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
       oracle.close();
