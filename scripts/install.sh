@@ -16,9 +16,19 @@ set -eu
 REF="${GATEKEEPER_REF:-main}"
 REPO="${GATEKEEPER_REPO:-https://github.com/sandeep-jaiswar/gatekeeper.git}"
 LEAN_TOOLCHAIN="leanprover/lean4:v4.36.0"
+# elan is installed from this release; its installer script must match the checksum before it runs.
+# Keep in step with .github/actions/setup-lean/action.yml and scripts/install.ps1.
+ELAN_VERSION="v4.5.0"
+ELAN_INIT_SHA256="a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53"
 
 say() { printf '%s\n' "gatekeeper-install: $*"; }
 die() { printf '%s\n' "gatekeeper-install: error: $*" >&2; exit 1; }
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else openssl dgst -sha256 -r "$1" | cut -d' ' -f1
+  fi
+}
 
 command -v node >/dev/null 2>&1 || die "Node.js 20 or later is required: https://nodejs.org"
 command -v npm  >/dev/null 2>&1 || die "npm is required (it ships with Node.js)"
@@ -29,9 +39,14 @@ major="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "${SKIP_ELAN:-0}" != "1" ]; then
   if ! command -v elan >/dev/null 2>&1 && [ ! -x "$HOME/.elan/bin/elan" ]; then
     say "installing elan, the Lean toolchain manager, into ~/.elan"
-    curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.$$.sh
-    sh /tmp/elan-init.$$.sh -y --default-toolchain none
-    rm -f /tmp/elan-init.$$.sh
+    init="$(mktemp -d)/elan-init.sh"
+    curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/$ELAN_VERSION/elan-init.sh" -o "$init"
+    got="$(sha256_of "$init")"
+    [ "$got" = "$ELAN_INIT_SHA256" ] || die "elan-init.sh $ELAN_VERSION has SHA-256 $got, expected $ELAN_INIT_SHA256; not running it"
+    # Verified as published; now point it at this release's binary instead of the latest one.
+    sed "s#/latest/download/#/download/$ELAN_VERSION/#g" "$init" > "$init.pinned"
+    sh "$init.pinned" -y --default-toolchain none
+    rm -rf "$(dirname "$init")"
   fi
   PATH="$HOME/.elan/bin:$PATH"; export PATH
   say "installing $LEAN_TOOLCHAIN (a few hundred MB, once)"

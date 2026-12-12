@@ -136,6 +136,37 @@ git diff --exit-code -- gatekeeper/ || { echo "generated files are stale: regene
 Committing them makes spec changes visible in code review: reviewers see the generated types change. Either
 way, add `gatekeeper/lean/.lake/` to `.gitignore`.
 
+## Who approves a spec change
+
+The spec is the rule set that every implementation is judged against. A change to it changes what "correct"
+means, so the people who own the business rules should approve it, not only the engineer who edited the
+code. On GitHub, do that with a `CODEOWNERS` file and branch protection:
+
+1. Add `.github/CODEOWNERS` to your repository and assign the spec files to the domain team:
+
+   ```
+   # Everything else: the service team
+   *                          @your-org/billing-service-team
+
+   # The rules: the domain owners approve every change
+   /gatekeeper/*.yaml         @your-org/billing-domain-owners
+   /gatekeeper/traces/        @your-org/billing-domain-owners
+   ```
+
+   The last matching pattern wins, so put the spec lines after the broad ones. If you commit the generated IR
+   and Lean project (see above), add `/gatekeeper/*.ir.json` and `/gatekeeper/lean/` too: a reviewer then
+   sees the generated change next to the spec change. If the HTTP mapping file belongs to the service team
+   rather than the domain owners, add a line for it after the spec lines.
+2. In the repository settings, protect the main branch and turn on **Require a pull request before merging**
+   and **Require review from Code Owners**. Also make the Gatekeeper job a **required status check**, so a
+   change that breaks a rule cannot merge even with approval.
+
+The two together mean: the domain team decides what the rules are, and the proof and the test decide whether
+the code follows them. GitLab (`CODEOWNERS` with approval rules) and Bitbucket (code owners with merge checks)
+work the same way.
+
+Gatekeeper's own repository has a `.github/CODEOWNERS` with these lines as a commented example.
+
 ## Time and cost
 
 - The first run downloads the Lean release (a few minutes). Cached runs prove a typical spec in seconds.
