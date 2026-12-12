@@ -127,7 +127,7 @@ echo "== warm start (cache reused)"
 warm="$(run)" || { echo "$warm"; fail "warm start failed"; }
 [ "$warm" = "$cold" ] || fail "warm start printed different results"
 
-entries=("$tmpdir"/gatekeeper-native/*)
+entries=("$tmpdir"/gatekeeper-native/*/)   # directories only: the lock file is not an entry
 [ "${#entries[@]}" -eq 1 ] && [ -d "${entries[0]}" ] || fail "expected one cache entry, found ${#entries[@]}"
 cache="${entries[0]}"
 expected="$(size_of "$work/native/${runtime[0]}")"
@@ -140,7 +140,7 @@ repaired="$(run)" || { echo "$repaired"; fail "start after damage failed"; }
 [ "$(size_of "$cache/${runtime[0]}")" -eq "$expected" ] || fail "damaged runtime was not rewritten"
 
 echo "== three concurrent cold starts on an empty cache must agree and leave one complete entry"
-race="$(mktemp -d)"
+race="$work/race"   # under $work, so the EXIT trap removes it even when a check below fails
 mkdir -p "$race/tmp"
 for i in 1 2 3; do
   ( java -Djava.io.tmpdir="$race/tmp" -cp "$work/counter-native.jar" NativeBundleCheck > "$race/out.$i" 2>&1 ) &
@@ -150,7 +150,7 @@ for i in 1 2 3; do
   grep -v "JAVA_TOOL_OPTIONS\|_JAVA_OPTIONS" "$race/out.$i" > "$race/clean.$i"
   [ "$(cat "$race/clean.$i")" = "$cold" ] || { cat "$race/out.$i"; fail "concurrent start $i printed different results"; }
 done
-raced=("$race"/tmp/gatekeeper-native/*)
+raced=("$race"/tmp/gatekeeper-native/*/)
 [ "${#raced[@]}" -eq 1 ] && [ -d "${raced[0]}" ] || fail "expected one cache entry after concurrent starts, found ${#raced[@]}"
 leftovers=("$race"/tmp/gatekeeper-native/*.tmp-*)
 [ "${#leftovers[@]}" -eq 1 ] && [ ! -e "${leftovers[0]}" ] || fail "temporary cache directories were left behind"
