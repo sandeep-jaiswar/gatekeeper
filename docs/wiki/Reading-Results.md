@@ -15,7 +15,7 @@ page explains each outcome and what to do about it.
 | **5** | your code diverged from the model, or a trace contradicts the model | developer (or trace author) | `test`, `replay`, `report` |
 | **6** | the oracle was built from a different version of the spec | tooling: regenerate | `test` |
 | **7** | a required tool (Node.js, elan, Lean) is missing | whoever set up the machine | `doctor` |
-| **8** | transition coverage is below `--min-coverage` | test author | `test`, `report` |
+| **8** | transition coverage is below `--min-coverage`, or another measure is below its `--min-coverage-<kind>` | test author | `test`, `report` |
 
 ## A passing run
 
@@ -29,6 +29,42 @@ subscription: 106/106 cases pass against the Lean oracle; transition coverage 10
   interpreter`. That is fine for local iteration, but it is not a proved result.
 - **cases**: witnesses, one per transition, plus random walks plus your trace files.
 - **transition coverage**: how many of the spec's transitions the scenarios fired.
+
+## Coverage measures
+
+Besides transition coverage, `test` and `report` print and record five more measures. Each is a list of
+**targets**, and a target counts when a scenario showed it **and your code agreed with the model on that step**
+(`report` counts the steps of a trace that replay correctly).
+
+```text
+order-lifecycle: 6/6 traces match, transition coverage 100.0% (5/5)
+guards coverage 70.6% (24/34); uncovered: 0:Submit "status == DRAFT" false; 1:Accept guard false; ...
+values coverage 81.8% (9/11); uncovered: filledQty = 1000000000 (max); orderQty = 1000000000 (max)
+```
+
+| Measure | Targets |
+|---|---|
+| `guards` | each transition's `when` seen true and false (`1:Accept guard false`); when it has two or more conditions joined by `&&`, `\|\|`, `!`, each condition seen true and false; each integer comparison seen **at its edge**, on both sides, while it decides the guard. For `count + by < 10` that is `== 9` (just true) and `== 10` (just false), which catches `<` written as `<=` |
+| `mcdc` | for guards with two or more conditions, each condition seen **deciding the guard on its own**, once toward true and once toward false: flipping only that condition would have flipped the guard (a simplified MC/DC) |
+| `rejections` | each event seen rejected because no transition was enabled, so your code is shown to refuse it |
+| `invariants` | for invariants with two or more conditions, each condition seen **holding the invariant up on its own** (for `status != FILLED \|\| filledQty == orderQty`, a FILLED order is the case where the right side carries it); each integer comparison seen at its edge on the side that keeps it true (`a <= b`: `a == b`) |
+| `values` | each field: every enum member, both bool values, an int's min and max |
+
+Targets that the bounded search cannot reach from the initial state (same `bounds` and parameter sampling as
+`check`) are listed as `unreachable within bounds` and **not counted**, so the percentage means "of what can be
+shown, how much was". An unexpected unreachable target is worth a look: it can be a dead branch or a state
+the spec never allows. `gatekeeper check <spec.yaml> --coverage` lists them without running tests.
+
+By default `test` generates extra short witness scenarios for every reachable target the random walks and your
+traces leave open, so a default run reaches 100% of the reachable targets. They are skipped with `--no-witnesses`.
+
+Gating: `--min-coverage` keeps meaning **transition** coverage (default 1). The other measures are reported
+but gate nothing until you ask: `--min-coverage-guards 1`, `--min-coverage-mcdc`, `--min-coverage-rejections`,
+`--min-coverage-invariants`, `--min-coverage-values`. Below its minimum, a measure gives exit 8.
+
+The JSON report has the same data under `coverageMeasures.<kind>` (`total`, `covered`, `coverage`, `min`, `ok`,
+`uncovered`, `unreachable`), and the JUnit report one testcase per measure named `<kind>-coverage`, with the
+uncovered targets in its `system-out`. Existing keys and the `transition-coverage` testcase are unchanged.
 
 ## Your code diverged (exit 5)
 
@@ -87,6 +123,9 @@ what the trace author believes (discuss it with the domain owner, and change one
 ```text
 coverage below the required 100.0%; uncovered: 4:ChangeSeats
 ```
+
+The same exit code is used when another measure is below its `--min-coverage-<kind>`; the line names the
+measure and the uncovered targets are printed above it.
 
 Some transitions were never fired by the executed scenarios. The listed transitions are numbered in spec order,
 starting at 0. Fixes: more or longer random walks (`--count`, `--length`); a trace that reaches the

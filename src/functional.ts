@@ -14,10 +14,11 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SpecError } from "./errors.js";
 import type { Value } from "./expr.js";
-import { Params, State, step as interpret } from "./interpreter.js";
+import { initialState as initialStateOf, Params, State, step as interpret } from "./interpreter.js";
 import { Oracle, OracleError } from "./oracle.js";
 import type { ScalarType, Spec } from "./spec.js";
 import { Sut, SutError } from "./sut.js";
+import { CoverageMins, CoverageTracker, coverageMetrics, exploreTargets, Metric, metricsJson, metricsJunit } from "./coverage.js";
 import { encodeTrace, randomWalks, readTraceFile, Trace, TraceStep, witnessTraces } from "./traces.js";
 
 export interface TestInput {
@@ -80,6 +81,8 @@ export interface FunctionalOptions {
   shrink: boolean;
   shrinkBudget: number;
   minCoverage: number;
+  // Minimums for the other coverage measures (src/coverage.ts); unset kinds are reported, not gated.
+  coverageMins?: CoverageMins;
   // Stop executing new cases after this many failures (each is still shrunk). 0 = never stop.
   maxFailures: number;
   onCase?: (o: CaseOutcome) => void;
@@ -98,6 +101,8 @@ export interface FunctionalResult {
   coverage: number;
   minCoverage: number;
   coverageOk: boolean;
+  metrics: Metric[];
+  metricsOk: boolean;
 }
 
 // ---- formatting ----------------------------------------------------------------------------------
@@ -149,6 +154,43 @@ export function generateCases(spec: Spec, opts: Pick<FunctionalOptions, "seed" |
     cases.push({ name: t.trace, source: "random", init: t.init, inputs: inputsOf(t) });
   }
   return { cases, traceErrors };
+}
+
+// Extra witness cases for coverage targets (guard branches and edges, rejections, invariant edges, boundary values)
+// that the cases generated so far leave uncovered and that the bounded exploration can reach. Planned with the
+// reference interpreter, which the oracle is cross-checked against; each case is only inputs, like any other.
+export function targetCases(spec: Spec, planned: TestCase[], paths: Map<number, TraceStep[]>): TestCase[] {
+  const tracker = new CoverageTracker(spec);
+  for (const c of planned) {
+    let state = c.init;
+    tracker.observeState(state);
+    for (const i of c.inputs) {
+      tracker.observeStep(state, i.event, i.params);
+      try {
+        state = interpret(spec, state, i.event, i.params).next;
+      } catch (e) {
+        if (e instanceof SpecError) break;
+        throw e;
+      }
+      tracker.observeState(state);
+    }
+  }
+  const out: TestCase[] = [];
+  const start = initialStateOf(spec);
+  for (const t of tracker.targets) {
+    const steps = paths.get(t.id);
+    if (!steps || tracker.hit.has(t.id)) continue;
+    // Replaying the path marks everything else it reaches, so later targets it covers add no case.
+    let state = start;
+    tracker.observeState(state);
+    for (const s of steps) {
+      tracker.observeStep(state, s.event, s.params);
+      state = s.expect.state;
+      tracker.observeState(state);
+    }
+    out.push({ name: `cover-${String(out.length).padStart(3, "0")}-${t.kind}`, source: "witness", init: start, inputs: steps.map((s) => ({ event: s.event, params: s.params })) });
+  }
+  return out;
 }
 
 // ---- oracle ----------------------------------------------------------------------------------------
@@ -326,6 +368,9 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
   const outcomes: CaseOutcome[] = [...traceErrors];
   traceErrors.forEach((o) => opts.onCase?.(o));
   const covered = new Set<number>();
+  const tracker = new CoverageTracker(spec);
+  const exploration = exploreTargets(spec);
+  if (opts.witnesses) cases.push(...targetCases(spec, cases, exploration.paths));
   let failures = 0;
 
   for (const c of cases) {
@@ -347,6 +392,7 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
     } else {
       exp.transitions.forEach((t) => covered.add(t));
       const failure = await runOnSut(spec, sut, c.init, exp.steps);
+      tracker.observeTrace(c.init, exp.steps, failure ? failure.step : exp.steps.length);
       outcome = { name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: failure ? "fail" : "pass", failure };
       if (failure) {
         failures++;
@@ -359,6 +405,7 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
 
   const total = spec.transitions.length;
   const coverage = total === 0 ? 1 : covered.size / total;
+  const metrics = coverageMetrics(tracker, new Set(exploration.paths.keys()), opts.coverageMins ?? {});
   return {
     spec: spec.name,
     oracle: oracle.name,
@@ -372,6 +419,8 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
     coverage,
     minCoverage: opts.minCoverage,
     coverageOk: coverage + 1e-12 >= opts.minCoverage,
+    metrics,
+    metricsOk: metrics.every((m) => m.ok),
   };
 }
 
@@ -407,10 +456,11 @@ export function functionalJunit(spec: Spec, r: FunctionalResult): string {
       ? `    <testcase classname="${cls}" name="transition-coverage"/>`
       : `    <testcase classname="${cls}" name="transition-coverage"><failure message="${xmlEscape(covMsg)}"/></testcase>`,
   );
-  const failures = r.failed + r.traceErrors + (r.coverageOk ? 0 : 1);
+  cases.push(...metricsJunit(r.metrics, cls));
+  const failures = r.failed + r.traceErrors + (r.coverageOk ? 0 : 1) + r.metrics.filter((m) => !m.ok).length;
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<testsuite name="${cls}" tests="${r.cases.length + 1}" failures="${failures}">`,
+    `<testsuite name="${cls}" tests="${r.cases.length + 1 + r.metrics.length}" failures="${failures}">`,
     `  <properties><property name="oracle" value="${xmlEscape(r.oracle)}"/></properties>`,
     ...cases,
     `</testsuite>`,
@@ -430,6 +480,7 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
         failed: r.failed,
         traceErrors: r.traceErrors,
         transitions: { total: r.transitionsTotal, covered: r.transitionsCovered, uncovered: r.uncovered },
+        coverageMeasures: metricsJson(r.metrics),
         coverage: Number(r.coverage.toFixed(6)),
         minCoverage: r.minCoverage,
         coverageOk: r.coverageOk,

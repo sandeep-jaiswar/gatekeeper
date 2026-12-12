@@ -19,6 +19,11 @@ The first release.
 - **Adapters:** generated, typed adapters for Node, Python and Go (`adapter`), a configuration-only HTTP
   adapter (`test --http`), and the Java binding with Maven and Gradle plugins.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
+- **Coverage measures:** `test` and `report` also measure guard coverage (decisions, conditions, comparison edges),
+  a simplified MC/DC, rejected events, invariant coverage and field-value coverage, each listed with its uncovered
+  targets in console, JSON (`coverageMeasures`) and JUnit. `--min-coverage` still means transition coverage;
+  `--min-coverage-<kind>` gates the others (exit 8). `test` witnesses target the uncovered ones. `check --coverage`
+  lists unreachable targets.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
 - **License:** Apache-2.0.
