@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const dir = process.argv[2] ?? "gatekeeper-reports";
 const EXIT = { 0: "ok", 1: "spec invalid", 2: "invariant violated", 3: "proof or oracle failure", 4: "usage", 5: "diverged from the model", 6: "ABI mismatch", 7: "tool missing", 8: "coverage below the threshold" };
-const esc = (s) => String(s).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 const lines = ["## Gatekeeper", ""];
 const tsv = join(dir, "steps.tsv");
