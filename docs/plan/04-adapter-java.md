@@ -26,7 +26,9 @@ backend.
 - Goals:
   - `gatekeeper:generate` — writes the Java API and loader under
     `target/generated-sources/gatekeeper`, and the JNI shim (the JNI backend is the one used for JDK 21 and later).
-  - `gatekeeper:verify` — runs the trace harness against the bundled native library.
+  - `gatekeeper:verify` — fails when the spec, IR, generated binding or native library have drifted apart. The check
+    that the native library loads with the IR's ABI version runs the generated bridge in a child JVM. See
+    [Adapter-Java](../wiki/Adapter-Java.md#catching-drift-verify).
 - The native library for each platform is bundled in the jar under
   `META-INF/native/<os>-<arch>/`, and the loader copies it into a per-user cache at first use.
 
@@ -113,7 +115,8 @@ Built and checked on Linux x64 with JDK 21 (`build/wsl-verify.sh` runs the same 
 
 Not yet done:
 
-- `verify` goal. The trace harness runs as the generated `<Prefix>TraceTest` under `mvn test`.
+- `verify` goal (Maven) and `gatekeeperVerify` task (Gradle), which runs under `check`: spec digest, generated-source
+  drift and the native ABI check. The trace harness still runs as the generated `<Prefix>TraceTest` under `mvn test`.
 - macOS natives. Windows x64 is built and tested locally: the MSVC build generates import libraries from the Lean
   runtime DLLs' exports (native/windows-import-lib.cmake), since the toolchain's import libraries are MinGW-format.
   Windows is not in CI yet. The Linux build has not been tried on macOS.

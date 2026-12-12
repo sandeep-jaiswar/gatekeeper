@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { availableParallelism } from "node:os";
@@ -544,7 +545,9 @@ function main(argv: string[]): number | Promise<number> {
     case "ir": {
       // Language-neutral description of the spec for generators. Deterministic output.
       const out = flag(rest, "--out");
-      const text = irJson(spec);
+      // The digest of the spec file's bytes lets the Java verify goal detect a spec edited after this IR was made.
+      const specSha256 = createHash("sha256").update(readFileSync(specPath)).digest("hex");
+      const text = irJson(spec, { specSha256 });
       if (out) {
         writeFileSync(out, text);
         console.log(`wrote IR for ${spec.name} to ${out}`);

@@ -103,3 +103,13 @@ test("the emitted file on disk parses as IR version 1", () => {
   assert.equal(onDisk.ir, 1);
   assert.equal(typeof onDisk.abiVersion, "number");
 });
+
+test("the source digest is recorded when given and does not change abiVersion", () => {
+  const plain = buildIR(spec);
+  const digest = "ab".repeat(32);
+  const withSource = buildIR(spec, { specSha256: digest });
+  assert.deepEqual(withSource.source, { specSha256: digest });
+  assert.equal(withSource.abiVersion, plain.abiVersion);
+  assert.equal(plain.source, undefined);
+  assert.equal("source" in JSON.parse(JSON.stringify(plain)), false);
+});

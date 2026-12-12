@@ -24,6 +24,7 @@ class GatekeeperPluginTest {
         Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"sample\"\n");
         String ir = repo().resolve("examples/java-counter/gatekeeper/counter.ir.json").toString().replace('\\', '/');
         String traces = repo().resolve("examples/java-counter/traces").toString().replace('\\', '/');
+        String spec = repo().resolve("spec/counter.yaml").toString().replace('\\', '/');
         Files.writeString(project.resolve("build.gradle.kts"), """
                 plugins {
                     id("io.gatekeeper")
@@ -31,10 +32,11 @@ class GatekeeperPluginTest {
                 gatekeeper {
                     ir.set(file("%s"))
                     javaPackage.set("com.example.counter.gate")
+                    spec.set(file("%s"))
                     traces.set(file("%s"))
                     %s
                 }
-                """.formatted(ir, traces, extraConfig));
+                """.formatted(ir, spec, traces, extraConfig));
     }
 
     @Test
@@ -54,6 +56,26 @@ class GatekeeperPluginTest {
         assertTrue(Files.exists(project.resolve(
                 "build/generated/gatekeeper/test/resources/gatekeeper-traces/start-tick-done.jsonl")),
                 "trace files copied as test resources");
+    }
+
+    @Test
+    void verifyPassesForACurrentBinding() throws IOException {
+        writeProject("");
+        var result = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("gatekeeperVerify").build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":gatekeeperVerify").getOutcome());
+        assertTrue(result.getOutput().contains("spec, IR, binding and native library agree"), result.getOutput());
+    }
+
+    @Test
+    void verifyFailsWhenTheSpecChangedAfterTheIrWasGenerated() throws IOException {
+        Files.writeString(project.resolve("drifted.yaml"),
+                Files.readString(repo().resolve("spec/counter.yaml")) + "\n# edited after the IR\n");
+        writeProject("spec.set(file(\"drifted.yaml\"))");
+        var result = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("gatekeeperVerify").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, result.task(":gatekeeperVerify").getOutcome());
+        assertTrue(result.getOutput().contains("changed after the IR"), result.getOutput());
     }
 
     @Test

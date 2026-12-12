@@ -13,6 +13,7 @@ formats evolve.
 |---|---|
 | The spec format (`spec: 1`) | [[Writing Specs|Writing-Specs]] |
 | The IR (`"ir": 1`), including `abiVersion` and `cPrefix` | `src/ir.ts` |
+| The IR's `source.specSha256` (the spec's digest; not part of `abiVersion`) | `src/ir.ts`, `src/cli.ts` |
 | The trace format (`"format": 1`) | [[Reading Results|Reading-Results]] |
 | The command line: commands, flags and their defaults | [[Command Reference|Command-Reference]] |
 | The exit codes (0 to 8) | [[Reading Results|Reading-Results]] |
