@@ -26,7 +26,7 @@ target="$here/target"
 # The versions come from the poms, so a Dependabot bump of either one is picked up here too.
 pom_version() { # pom_version <pom> <property>
   local v
-  v="$(sed -n "s:.*<$2>\(.*\)</$2>.*:\1:p" "$1" | head -n 1)"
+  v="$(sed -n "s:.*<$2>\(.*\)</$2>.*:\1:p" "$1" | head -n 1 | tr -d '\r')"  # a Windows checkout may give the poms CRLF endings
   [ -n "$v" ] || { echo "no <$2> in $1" >&2; exit 1; }
   printf '%s' "$v"
 }
