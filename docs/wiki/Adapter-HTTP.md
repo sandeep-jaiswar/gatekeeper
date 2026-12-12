@@ -114,6 +114,30 @@ Use `state.request` when rejected requests do not return the state, which is usu
 
 Every event and every field must be mapped. Unknown names are reported before the run starts.
 
+## Less control: hidden fields and reset to initial only
+
+Both are optional and independent. `examples/counter-http/gatekeeper-http-partial.yaml` uses both against the
+same service started with `--hide armed`.
+
+```yaml
+http:
+  observe: [phase, count]                      # the fields the service exposes
+  reset: { method: POST, path: /test/reset }   # no state: it can only restore the initial state
+  state:
+    fields:                                    # only the observed fields are mapped
+      phase: { path: $.status, map: { idle: IDLE, running: RUNNING, done: DONE } }
+      count: $.value
+```
+
+- `observe` lists the spec fields the service exposes. Only they are mapped under `state.fields` and compared
+  with the Lean model; the model still tracks the others. Without `observe`, every field must be mapped, as
+  before. Failures and reports list the fields that were not observed. `--observe a,b` overrides the list.
+- `reset.to: initial` (also inferred when the reset request has no `{{state.*}}` template) says the reset can
+  only restore the initial state. A scenario that starts elsewhere, such as a trace from an incident, is run by
+  replaying a shortest event path from the initial state; if its start state is not reachable within the
+  spec's bounds it is reported as not run. `reset.to: any` is the default for a reset that sends the state.
+  `--reset initial|any` overrides it.
+
 ## The test-only reset endpoint
 
 Gatekeeper must put the service into a known state before each scenario. Expose an endpoint that exists only

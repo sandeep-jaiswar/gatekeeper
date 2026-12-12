@@ -18,6 +18,10 @@ The first release.
   reference interpreter), shrinks failures to minimal counterexamples, and writes JUnit and JSON reports.
 - **Adapters:** generated, typed adapters for Node, Python and Go (`adapter`), a configuration-only HTTP
   adapter (`test --http`), and the Java binding with Maven and Gradle plugins.
+- **Less control over the service under test:** `test --observe a,b` (and `http.observe`) compares only the
+  fields the service exposes while the model tracks the rest; `test --reset initial` (and `http.reset.to`,
+  inferred for a reset without state) reaches other start states by replaying a shortest event path, and
+  reports unreachable ones as not run. Reports name the fields not observed. Opt-in, protocol version unchanged.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.

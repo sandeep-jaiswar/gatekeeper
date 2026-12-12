@@ -51,6 +51,8 @@ Failures and limits:
 | `--no-shrink` | | report failures without minimising them |
 | `--shrink-budget N` | 500 | maximum re-runs spent shrinking one failure |
 | `--timeout ms` | 10000 | per request to your adapter or service |
+| `--observe a,b` | all fields | the fields your system exposes; only they are compared (the model tracks the rest). For `--http` it overrides `observe` in the config |
+| `--reset initial` | `any` | your reset can only restore the initial state; other start states are reached by replaying events. For `--http` it overrides `reset.to` |
 | `--min-coverage 0..1` | 1 | required transition coverage; below it, exit 8 |
 
 Output:
