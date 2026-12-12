@@ -11,6 +11,12 @@ gets value from it, you can support the project through GitHub Sponsors.
 One script for Linux, macOS and Windows installs Lean and the `gatekeeper` command; `gatekeeper doctor`
 checks the result. See [[Installation]].
 
+**Which platforms are supported?**
+Linux, macOS and Windows (x64), all three tested in CI on every change. On Windows everything works with Node
+and the elan install; `gatekeeper build` (the native library) additionally needs CMake and Ninja there,
+and uses the clang that ships with Lean, not Visual Studio. In CI on Windows runners use `shell: bash`
+for POSIX scripts. See [[Installation]].
+
 **Do I need to know Lean?**
 No. You write YAML. Gatekeeper generates the Lean model and proofs and runs Lean for you. Lean only becomes
 visible when a proof fails, and then Gatekeeper names the transition and the rule involved. See

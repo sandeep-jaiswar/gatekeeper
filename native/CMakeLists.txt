@@ -30,6 +30,24 @@ if(NOT LEAN_PREFIX OR NOT LEAN_IR_DIR)
   message(FATAL_ERROR "set LEAN_PREFIX and LEAN_IR_DIR")
 endif()
 
+file(TO_CMAKE_PATH "${LEAN_PREFIX}" LEAN_PREFIX)
+
+# Windows without Visual Studio: the Lean toolchain ships its own clang (target x86_64-w64-windows-gnu), with
+# lld, the C headers and a MinGW sysroot. `gatekeeper build` selects it on Windows (-DCMAKE_C_COMPILER=
+# <prefix>/bin/clang.exe). It needs the same sysroot flags that leanc passes; nothing is installed system-wide.
+if(WIN32 AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+  file(TO_CMAKE_PATH "${CMAKE_C_COMPILER}" GK_CC_PATH)
+  string(TOLOWER "${GK_CC_PATH}" GK_CC_LOWER)
+  string(TOLOWER "${LEAN_PREFIX}/bin/" GK_LEAN_BIN_LOWER)
+  string(FIND "${GK_CC_LOWER}" "${GK_LEAN_BIN_LOWER}" GK_CC_IN_LEAN)
+  if(GK_CC_IN_LEAN EQUAL 0)
+    add_compile_options("--sysroot=${LEAN_PREFIX}" "SHELL:-isystem \"${LEAN_PREFIX}/include/clang\"")
+    # CMake's default Windows libraries include uuid and comdlg32, which the toolchain's sysroot does not have.
+    set(CMAKE_C_STANDARD_LIBRARIES "-lkernel32")
+    add_link_options("--sysroot=${LEAN_PREFIX}" -fuse-ld=lld "-L${LEAN_PREFIX}/lib")
+  endif()
+endif()
+
 file(GLOB_RECURSE LEAN_C_SOURCES "${LEAN_IR_DIR}/Gatekeeper/*.c")
 # The library root module (Gatekeeper.c) imports every generated module and provides the initialiser.
 list(APPEND LEAN_C_SOURCES "${LEAN_IR_DIR}/Gatekeeper.c")
@@ -73,9 +91,16 @@ endif()
 target_link_directories(${GK_SPEC} PRIVATE "${LEAN_PREFIX}/lib/lean")
 if(MSVC)
   # The toolchain's leanshared import libraries are MinGW-format, which MSVC's linker cannot read. Generate an MSVC
-  # import library for each runtime DLL from its exports. dumpbin and lib come with Visual Studio (Developer shell).
-  find_program(GK_DUMPBIN dumpbin REQUIRED)
-  find_program(GK_LIB lib REQUIRED)
+  # import library for each runtime DLL from its exports. dumpbin and lib come with Visual Studio and sit beside
+  # cl.exe, which is where they are looked for first, so a Developer shell is not needed.
+  get_filename_component(GK_MSVC_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
+  find_program(GK_DUMPBIN dumpbin HINTS "${GK_MSVC_BIN}")
+  find_program(GK_LIB lib HINTS "${GK_MSVC_BIN}")
+  if(NOT GK_DUMPBIN OR NOT GK_LIB)
+    message(FATAL_ERROR "dumpbin and lib (Visual Studio C++ tools) were not found next to ${CMAKE_C_COMPILER} or on "
+      "PATH. Run from a Developer shell, or build with the clang that ships with Lean: "
+      "-G Ninja -DCMAKE_C_COMPILER=${LEAN_PREFIX}/bin/clang.exe (what `gatekeeper build` does on Windows).")
+  endif()
   set(GK_LEAN_IMPORT_LIBS "")
   foreach(name IN ITEMS libInit_shared libleanshared_1 libleanshared_2 libleanshared)
     set(GK_LEAN_DLL "${LEAN_PREFIX}/bin/${name}.dll")
@@ -94,6 +119,11 @@ if(MSVC)
   add_dependencies(${GK_SPEC} gk_leanshared_import)
   # The Windows SDK libraries the Lean runtime needs, which the toolchain's own link flags do not supply.
   target_link_libraries(${GK_SPEC} PRIVATE ${GK_LEAN_IMPORT_LIBS} winspool oleaut32 uuid comdlg32)
+elseif(WIN32)
+  # Windows with a GNU-style compiler, normally the clang that ships with the Lean toolchain (what `gatekeeper
+  # build` uses on Windows): it reads the toolchain's MinGW import libraries in lib/lean directly. The runtime is
+  # split across four DLLs there, where Linux and macOS have a single libleanshared.
+  target_link_libraries(${GK_SPEC} PRIVATE Init_shared leanshared_1 leanshared_2 leanshared)
 else()
   target_link_libraries(${GK_SPEC} PRIVATE leanshared)
 endif()

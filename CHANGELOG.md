@@ -21,4 +21,7 @@ The first release.
 - **Traces and reports:** `traces`, `replay` and `report` with transition coverage.
 - **Onboarding:** install scripts for Linux, macOS and Windows (`scripts/install.sh`,
   `scripts/install.ps1`), `gatekeeper doctor`, `gatekeeper init` and `gatekeeper --version`.
+- **Platforms:** CI runs the core, Lean, functional, native and Java jobs on Ubuntu, macOS and Windows.
+  `gatekeeper build` works on Windows without Visual Studio (Lean's bundled clang with Ninja), and the generated
+  C shim no longer includes `<windows.h>`.
 - **License:** Apache-2.0.
