@@ -41,6 +41,11 @@ load_vs_environment() {
   vs="$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
   [ -n "$vs" ] || fail "no Visual Studio installation with the C++ tools"
   vcvars="$(cygpath -w "$vs/VC/Auxiliary/Build/vcvars64.bat")"
+  # A small batch file runs vcvars and then prints the environment; quoting a call to cmd from bash is fragile.
+  batch="$(mktemp --suffix=.cmd)"
+  printf '@echo off\r\ncall "%s" > nul\r\nif errorlevel 1 exit /b 1\r\nset\r\n' "$vcvars" > "$batch"
+  envdump="$(cmd //c "$(cygpath -w "$batch")" | tr -d '\r')" || { echo "$envdump" | head -20; fail "vcvars64.bat failed"; }
+  rm -f "$batch"
   while IFS= read -r line; do
     key="${line%%=*}"
     val="${line#*=}"
@@ -53,8 +58,8 @@ load_vs_environment() {
         done
         ;;
     esac
-  done < <(cmd //c "\"$vcvars\" >nul && set" | tr -d '\r')
-  [ -n "$newpath" ] || fail "vcvars64.bat did not set PATH"
+  done <<< "$envdump"
+  [ -n "$newpath" ] || { echo "$envdump" | head -20; fail "vcvars64.bat did not set PATH"; }
   export PATH="${newpath#:}"
 }
 
