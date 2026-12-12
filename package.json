@@ -33,6 +33,7 @@
     "dist",
     "!dist/test",
     "adapters/runtime",
+    "schema",
     "LICENSE",
     "README.md"
   ],
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "ajv": "^8.20.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {

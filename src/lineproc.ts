@@ -1,5 +1,6 @@
 // A child process spoken to one line at a time: write a request line, await the next answer line.
-// Used for the Lean oracle and for the system under test. Requests are strictly sequential.
+// Used for the Lean oracle and for the system under test. Answers are matched to requests in order, so
+// requests may be pipelined (several in flight) to a peer that answers each line in turn, like the oracle.
 import { spawn, spawnSync, ChildProcessWithoutNullStreams } from "node:child_process";
 
 export class LineProcessError extends Error {
@@ -27,13 +28,14 @@ export class LineProcess {
     readonly label: string,
     command: string,
     args: string[],
-    opts: { shell?: boolean; cwd?: string } = {},
+    opts: { shell?: boolean; cwd?: string; env?: NodeJS.ProcessEnv } = {},
   ) {
     // On POSIX the child leads its own process group, so a shell command and everything it started can be
     // stopped together; on Windows the tree is stopped with taskkill.
     this.child = spawn(command, args, {
       shell: opts.shell ?? false,
       cwd: opts.cwd,
+      env: opts.env,
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,

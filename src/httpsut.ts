@@ -26,13 +26,22 @@
 // field has a `map`). Inside a longer string, or in a path, the value is substituted as text (URL-encoded in
 // paths). `|string` forces a string: "{{state.count|string}}". `${env:NAME}` and `${env:NAME:-default}` read
 // environment variables anywhere in the file.
+//
+// Parallel runs (`gatekeeper test --jobs N`): N workers run test cases at the same time, so each needs state of
+// its own. A config opts in by naming one base URL per worker (`baseUrls: [..]`), or by using `{{worker}}` (the
+// worker number, 0 to N-1) anywhere in the base URL, headers, paths or bodies, for example a tenant per
+// worker. A config with neither runs sequentially, whatever --jobs says.
+// Services that do not give full control (both optional, docs/wiki/Adapter-HTTP.md):
+//   observe: [phase, count]                   # the fields the service exposes; only they are compared
+//   reset: { method: POST, path: /test/reset, to: initial }   # can only reset to the spec's initial state
+// A reset request with no {{state.*}} template can only reset to the initial state, so `to: initial` is inferred.
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type { Value } from "./expr.js";
 import type { Params, State } from "./interpreter.js";
 import type { ScalarType, Spec } from "./spec.js";
-import { Sut, SutError, SutStep } from "./sut.js";
+import { checkObserve, Sut, SutCapabilities, SutError, SutStep } from "./sut.js";
 import {
   AuthSettings, Authenticator, IDEMPOTENT, NO_RETRY, ProxySetting, RETRY_DEFAULTS, Redactor, RetrySettings, SENSITIVE_HEADER, TlsSettings,
   Transport, showUrl,
@@ -62,8 +71,14 @@ export interface HttpFieldMap {
 
 export interface HttpConfig {
   baseUrl: string;
+  // One base URL per worker, for parallel runs; baseUrl is the first.
+  baseUrls?: string[];
+  // How many workers the config can serve with isolated state: baseUrls.length, unlimited with {{worker}}, else 1.
+  maxWorkers: number;
   headers: Record<string, string>;
-  reset: HttpRequestSpec & { expect?: number[] };
+  reset: HttpRequestSpec & { expect?: number[]; to: "any" | "initial" };
+  // The fields the service exposes, in spec order; undefined: every field.
+  observe?: string[];
   events: Record<string, HttpRequestSpec & { outcome?: HttpOutcome }>;
   outcome: HttpOutcome;
   state: { request?: HttpRequestSpec; fields: Record<string, HttpFieldMap> };
@@ -272,9 +287,29 @@ export function parseHttpConfig(spec: Spec, text: string, baseDir: string = proc
 function parseExpanded(spec: Spec, text: string, baseDir: string, used: string[]): HttpConfig {
   const doc = obj(parseYaml(expandEnv(text, used)), "config");
   const h = obj(doc.http ?? doc, "http");
+  let baseUrls: string[] | undefined;
+  if (h.baseUrls !== undefined) {
+    if (!Array.isArray(h.baseUrls) || h.baseUrls.length === 0 || !h.baseUrls.every((u) => typeof u === "string")) {
+      throw new Error("http.baseUrls must be a non-empty list of URLs, one per parallel worker");
+    }
+    baseUrls = (h.baseUrls as string[]).map((u) => u.replace(/\/+$/, ""));
+    if (h.baseUrl === undefined) h.baseUrl = baseUrls[0];
+  }
   if (typeof h.baseUrl !== "string") throw new Error("http.baseUrl must be a string");
-  if (h.reset === undefined) throw new Error("http.reset is required: the run arranges a start state for every test case");
-  const reset = { ...request(h.reset, "http.reset"), expect: statuses(obj(h.reset, "http.reset").expect, "http.reset.expect") };
+  if (h.reset === undefined) throw new Error("http.reset is required: the run resets the service before every test case");
+  const resetRaw = obj(h.reset, "http.reset");
+  const resetReq = request(h.reset, "http.reset");
+  if (resetRaw.to !== undefined && resetRaw.to !== "initial" && resetRaw.to !== "any") throw new Error("http.reset.to must be initial or any");
+  // A reset that cannot carry a state can only bring the service back to its initial state.
+  const carriesState = /\{\{\s*state\./.test(JSON.stringify([resetReq.path, resetReq.body ?? null, resetReq.headers ?? null]));
+  const to = (resetRaw.to as "initial" | "any" | undefined) ?? (carriesState ? "any" : "initial");
+  const reset = { ...resetReq, expect: statuses(resetRaw.expect, "http.reset.expect"), to };
+
+  let observe: string[] | undefined;
+  if (h.observe !== undefined) {
+    if (!Array.isArray(h.observe) || !h.observe.every((x) => typeof x === "string")) throw new Error("http.observe must be a list of field names");
+    observe = checkObserve(spec, h.observe as string[], "http.observe");
+  }
 
   const evs = obj(h.events, "http.events");
   const events: HttpConfig["events"] = {};
@@ -289,7 +324,10 @@ function parseExpanded(spec: Spec, text: string, baseDir: string, used: string[]
   const fields: Record<string, HttpFieldMap> = {};
   for (const f of spec.fields) {
     const raw = fieldsRaw[f.name];
-    if (raw === undefined) throw new Error(`http.state.fields has no entry for field ${f.name}`);
+    if (raw === undefined) {
+      if (observe && !observe.includes(f.name)) continue;
+      throw new Error(`http.state.fields has no entry for field ${f.name}${observe ? " (it is in http.observe)" : ""}`);
+    }
     if (typeof raw === "string") fields[f.name] = { path: raw };
     else {
       const o = obj(raw, `http.state.fields.${f.name}`);
@@ -302,8 +340,11 @@ function parseExpanded(spec: Spec, text: string, baseDir: string, used: string[]
 
   const cfg: HttpConfig = {
     baseUrl: h.baseUrl.replace(/\/+$/, ""),
+    baseUrls,
+    maxWorkers: baseUrls ? baseUrls.length : WORKER.test(JSON.stringify(h)) ? Number.POSITIVE_INFINITY : 1,
     headers: h.headers === undefined ? {} : (obj(h.headers, "http.headers") as Record<string, string>),
     reset,
+    observe,
     events,
     outcome: outcome(h.outcome, "http.outcome"),
     state: { request: st.request === undefined ? undefined : request(st.request, "http.state.request"), fields },
@@ -346,6 +387,9 @@ export function jsonPath(doc: unknown, path: string): unknown {
 // ---- the SUT -----------------------------------------------------------------------------------------
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+const WORKER = /\{\{\s*worker\s*\}\}/;
+const WORKER_ALL = new RegExp(WORKER.source, "g");
+const WORKER_WHOLE = new RegExp(`^${WORKER.source}$`);
 
 export interface HttpSutOptions {
   log?: (line: string) => void; // transport events (token fetches, retries); never carries a secret
@@ -355,18 +399,34 @@ export interface HttpSutOptions {
 }
 
 export class HttpSut implements Sut {
+  private readonly baseUrl: string;
+  private readonly headers: Record<string, string>;
+  readonly observe?: string[];
+  readonly resetsTo: "any" | "initial";
   private redactor = new Redactor();
   private transport: Transport;
   private auth?: Authenticator;
   private timeoutMs: number;
   private retry: RetrySettings;
 
+  // `caps` (from the command line) overrides the config's `observe` and `reset.to`. `worker` is this instance's
+  // worker number in a parallel run: it picks the entry of baseUrls and fills {{worker}} templates.
   constructor(
     private spec: Spec,
     private cfg: HttpConfig,
     timeoutMs = 10_000,
+    caps: SutCapabilities = {},
+    readonly worker = 0,
     opts: HttpSutOptions = {},
   ) {
+    const w = String(worker);
+    this.baseUrl = (cfg.baseUrls?.[worker] ?? cfg.baseUrl).replace(WORKER_ALL, w);
+    this.headers = Object.fromEntries(Object.entries(cfg.headers).map(([k, v]) => [k, String(v).replace(WORKER_ALL, w)]));
+    this.observe = caps.observe ? checkObserve(spec, caps.observe, "observe") : cfg.observe;
+    for (const f of this.observe ?? spec.fields.map((x) => x.name)) {
+      if (!cfg.state.fields[f]) throw new Error(`field ${f} is observed but http.state.fields has no entry for it`);
+    }
+    this.resetsTo = caps.resetsTo ?? cfg.reset.to;
     for (const x of cfg.secrets ?? []) this.redactor.add(x);
     this.timeoutMs = cfg.timeoutMs ?? timeoutMs;
     this.retry = cfg.retry ?? NO_RETRY;
@@ -416,8 +476,14 @@ export class HttpSut implements Sut {
   }
 
   // Fills {{...}} templates in a body (typed) or a string (text).
-  private fill(x: unknown, state?: State, params?: Params, event?: string, inPath = false): unknown {
+  private fill(input: unknown, state?: State, params?: Params, event?: string, inPath = false): unknown {
+    let x = input;
     if (typeof x === "string") {
+      if (WORKER.test(x)) {
+        if (!inPath && WORKER_WHOLE.test(x)) return this.worker;
+        x = x.replace(WORKER_ALL, String(this.worker));
+      }
+      if (typeof x !== "string") return x;
       const whole = /^\{\{\s*([A-Za-z_][\w]*\.[A-Za-z_][\w]*)\s*(\|\s*string\s*)?\}\}$/.exec(x);
       if (whole && !inPath) {
         const r = this.lookup(whole[1], state, params, event);
@@ -446,7 +512,7 @@ export class HttpSut implements Sut {
   }
 
   private async sendRaw(req: HttpRequestSpec, what: string, state?: State, params?: Params, event?: string): Promise<{ status: number; body: unknown; text: string }> {
-    const urlText = this.cfg.baseUrl + (this.fill(req.path, state, params, event, true) as string);
+    const urlText = this.baseUrl + (this.fill(req.path, state, params, event, true) as string);
     const body = req.body === undefined ? undefined : JSON.stringify(this.fill(req.body, state, params, event));
     let url: URL;
     try {
@@ -461,8 +527,8 @@ export class HttpSut implements Sut {
       const headers: Record<string, string> = {
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
         ...(this.auth ? { authorization: await this.auth.header() } : {}),
-        ...lower(this.cfg.headers),
-        ...lower(req.headers),
+        ...lower(this.headers),
+        ...lower(this.fillHeaders(req.headers)),
       };
       try {
         const r = await this.transport.send({ url, method: req.method, headers, body, timeoutMs, retry: this.retry, retryAllowed, what });
@@ -533,7 +599,10 @@ export class HttpSut implements Sut {
 
   private stateFrom(doc: unknown): State {
     const s: State = {};
-    for (const f of this.spec.fields) s[f.name] = this.decodeField(f.name, jsonPath(doc, this.cfg.state.fields[f.name].path));
+    for (const f of this.spec.fields) {
+      if (this.observe && !this.observe.includes(f.name)) continue;
+      s[f.name] = this.decodeField(f.name, jsonPath(doc, this.cfg.state.fields[f.name].path));
+    }
     return s;
   }
 
@@ -564,5 +633,15 @@ export class HttpSut implements Sut {
 
   close(): void {
     this.transport.close();
+  }
+
+  private fillHeaders(h: Record<string, string> | undefined): Record<string, string> {
+    if (!h) return {};
+    return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, String(v).replace(WORKER_ALL, String(this.worker))]));
+  }
+
+  // Called when a case runs past --case-timeout: the requests in flight fail and are not retried.
+  abort(): void {
+    this.transport.abortAll();
   }
 }

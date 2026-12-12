@@ -247,7 +247,7 @@ test("http tls: a private CA is rejected until http.tls.ca names it; insecureSki
     assert.equal(r.failed, 0, r.cases.find((c) => c.failure)?.failure?.message);
 
     const warnings: string[] = [];
-    const skip = new HttpSut(spec(), parse(cfgText(api.url, "\n  tls: { insecureSkipVerify: true }\n")), 5000, { warn: (l) => warnings.push(l) });
+    const skip = new HttpSut(spec(), parse(cfgText(api.url, "\n  tls: { insecureSkipVerify: true }\n")), 5000, {}, 0, { warn: (l: string) => warnings.push(l) });
     await skip.reset(initialState(spec()));
     skip.close();
     assert.equal(warnings.length, 1);
@@ -370,7 +370,7 @@ test("http proxy: HTTP_PROXY and NO_PROXY from the environment, and proxy: none"
   const api = await counterServer(passThrough);
   const proxy = await proxyServer();
   try {
-    const viaEnv = new HttpSut(spec(), parse(cfgText(api.url)), 5000, { env: { HTTP_PROXY: proxy.url } });
+    const viaEnv = new HttpSut(spec(), parse(cfgText(api.url)), 5000, {}, 0, { env: { HTTP_PROXY: proxy.url } });
     await viaEnv.reset(initialState(spec()));
     viaEnv.close();
     assert.equal(proxy.log.length, 1);
@@ -380,7 +380,7 @@ test("http proxy: HTTP_PROXY and NO_PROXY from the environment, and proxy: none"
       [cfgText(api.url), { HTTP_PROXY: proxy.url, NO_PROXY: "127.0.0.1" }],
       [cfgText(api.url, "\n  proxy: none\n"), { HTTP_PROXY: proxy.url }],
     ] as const) {
-      const direct = new HttpSut(spec(), parse(text), 5000, { env });
+      const direct = new HttpSut(spec(), parse(text), 5000, {}, 0, { env });
       await direct.reset(initialState(spec()));
       direct.close();
     }

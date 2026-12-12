@@ -36,8 +36,25 @@ is stopped, together with any processes it started.
 | bool | `true` / `false` |
 | enum | the member name, `"PAST_DUE"` |
 
-`state` must contain exactly the spec's fields. A missing field, an unknown field or a wrong type fails the step
-and names the field.
+`state` must contain exactly the spec's fields (or exactly the observed ones, see below). A missing field, an
+unknown field or a wrong type fails the step and names the field.
+
+## Optional extensions
+
+The protocol version does not change. Both extensions are opt-in per run (`--observe`, `--reset initial`), and
+a program that ignores them works as before, because a run only adds keys to the `reset` request. Extra keys
+in a request can be ignored.
+
+```text
+-> {"op":"reset","state":{...},"observe":["status","seats"],"initial":true}
+<- {"ok":true}
+```
+
+- **`observe`** (list of field names): the program reports only these fields. Answers to `step` must contain
+  them and may omit the rest; spec fields outside the list are ignored if present, and names that are not
+  spec fields are still an error. Only observed fields are compared.
+- **`initial`** (`true`): the program can only reset to the spec's initial state. `state` is still sent, and
+  is the initial state. Gatekeeper never asks for another start state: it replays events instead.
 
 ## Robustness
 

@@ -18,6 +18,17 @@ still missing.
 Gatekeeper runs on Linux, macOS and Windows. The Lean release takes a few hundred MB of disk and is
 downloaded once.
 
+Every release is tested on Ubuntu, macOS and Windows in CI: validation, the checker, the Lean proofs, functional
+testing with the Lean oracle (Node, Python, Go and HTTP adapters), the install scripts and the native C ABI
+library. Two points are specific to Windows:
+
+- `gatekeeper build` compiles the native library with the clang that ships inside the Lean toolchain, so Visual
+  Studio is not needed, but it needs [Ninja](https://ninja-build.org) and CMake on `PATH` (`pip install ninja cmake`,
+  or `winget install Ninja-build.Ninja Kitware.CMake`). To use Visual Studio instead, pass your own generator:
+  `gatekeeper build --cmake-arg -G --cmake-arg "Visual Studio 17 2022"`.
+- The JNI library of the Java binding is built with Visual Studio's compiler (it needs the JDK headers, which
+  require hosted C headers that the Lean clang does not carry).
+
 ## Install with one command
 
 **Linux and macOS**

@@ -2,7 +2,9 @@
 // the scalar export layer, the public C header and the C shim. It reads the IR only: never YAML, never spec.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { BUILD_OK, BUILD_PROOF_FAILED, lakeBuild } from "./build.js";
+import { diagnose, Diagnosis, formatMs, parseLakeTimings, parseProfilerTimings, ProofTiming, Timed } from "./proofdiag.js";
 import { IR_VERSION } from "./ir.js";
 
 // ---------- IR (see docs/plan/09-generic-gate.md) ----------
@@ -67,6 +69,17 @@ export interface Ir {
   cPrefix: string;
   cStateSlots: number;
   cMaxParams: number;
+  // Traceability metadata; it only adds doc comments to the generated Lean (not part of abiVersion).
+  metadata?: IrMetadata;
+}
+export interface IrMetaEntry {
+  id?: string;
+  requirements: string[];
+  description?: string;
+}
+export interface IrMetadata {
+  transitions: ({ index: number } & IrMetaEntry)[];
+  invariants: ({ name: string } & IrMetaEntry)[];
 }
 
 // One proof obligation emitted into Proofs.lean. `line`..`endLine` locate it in that file, so a Lean
@@ -77,6 +90,9 @@ export interface Obligation {
   goal: string;
   line: number;
   endLine: number;
+  // The event a preserve or disjoint obligation is about, and for disjoint the two transition indices.
+  event?: string;
+  transitions?: number[];
 }
 
 export interface LeanOutput {
@@ -155,6 +171,26 @@ export function generateLean(input: string | Ir): LeanOutput {
   const M = ir.cMaxParams;
   const fieldByName = new Map(fields.map((f) => [f.name, f]));
   const obligations: Obligation[] = [];
+
+  // ---- traceability doc comments: emitted only when the IR carries metadata ----
+  const metaT = new Map((ir.metadata?.transitions ?? []).map((m) => [m.index, m]));
+  const metaI = new Map((ir.metadata?.invariants ?? []).map((m) => [m.name, m]));
+  const hasMeta = ir.metadata !== undefined;
+  // Text inside a Lean doc comment: one line, and never a comment delimiter.
+  const docText = (x: string): string => x.replace(/\s+/g, " ").replace(/-\//g, "- /").replace(/\/-/g, "/ -").trim();
+  const traceLabel = (fallback: string, m?: IrMetaEntry): string =>
+    `${m?.id ? `\`${docText(m.id)}\`` : fallback}${m && m.requirements.length ? ` [${m.requirements.map(docText).join(", ")}]` : ""}`;
+  const tLabel = (t: IrTransition): string => traceLabel(`transition ${t.index} (${t.event})`, metaT.get(t.index));
+  const iLabel = (inv: IrInvariant): string => traceLabel(`invariant ${inv.name}`, metaI.get(inv.name));
+  const itemDoc = (head: string, m?: IrMetaEntry): string => {
+    if (!m) return "";
+    const parts = [head];
+    if (m.id) parts.push(`Id: \`${docText(m.id)}\`.`);
+    if (m.requirements.length) parts.push(`Requirements: ${m.requirements.map(docText).join(", ")}.`);
+    if (m.description) parts.push(docText(m.description));
+    return `/-- ${parts.join(" ")} -/\n`;
+  };
+  const theoremDoc = (text: string): string => (hasMeta ? `/-- ${text} -/\n` : "");
 
   const leanType = (t: IrType, enumName?: string): string => {
     if (t === "int") return "Int";
@@ -284,7 +320,9 @@ export function generateLean(input: string | Ir): LeanOutput {
       if (!fieldByName.has(s.field)) throw new Error(`set target ${s.field} is not a field`);
       return `${lid(s.field)} := ${translate(s.expr)}`;
     });
-    defs.push(`def guard_t${t.index} (${ST} : Machine)${binders(ev)} : Bool :=\n  ${translate(t.when)}\n`);
+    defs.push(
+      `${itemDoc(`Guard of transition ${t.index} (${t.event}).`, metaT.get(t.index))}def guard_t${t.index} (${ST} : Machine)${binders(ev)} : Bool :=\n  ${translate(t.when)}\n`,
+    );
     defs.push(
       `def effect_t${t.index} (${ST} : Machine)${binders(ev)} : Machine :=\n  ${sets.length ? `{ ${ST} with ${sets.join(", ")} }` : ST}\n`,
     );
@@ -356,7 +394,7 @@ ${conflictArms.length ? conflictArms.join("\n") : "  | _ => false"}
 def boundsHold (${ST} : Machine) : Bool :=
   ${boundsExpr}
 
-${ir.invariants.map((inv, i) => `def ${invNames[i]} (${ST} : Machine) : Bool :=\n  ${translate(inv.expr)}\n`).join("\n")}
+${ir.invariants.map((inv, i) => `${itemDoc(`Invariant ${inv.name}.`, metaI.get(inv.name))}def ${invNames[i]} (${ST} : Machine) : Bool :=\n  ${translate(inv.expr)}\n`).join("\n")}
 -- Bounds and declared invariants. Every reachable state satisfies it.
 def invariantHolds (${ST} : Machine) : Bool :=
   boundsHold ${ST}${invNames.map((n) => ` && ${n} ${ST}`).join("")}
@@ -366,7 +404,7 @@ end Gatekeeper.${mod}
 
   // ---- Proofs.lean: every obligation records the line range of its block ----
   const lines: string[] = [];
-  const pushBlock = (text: string, ob?: { id: string; kind: Obligation["kind"]; goal: string }): void => {
+  const pushBlock = (text: string, ob?: Omit<Obligation, "line" | "endLine">): void => {
     const start = lines.length + 1;
     lines.push(...text.split("\n"));
     if (ob) obligations.push({ ...ob, line: start, endLine: lines.length });
@@ -374,7 +412,8 @@ end Gatekeeper.${mod}
   pushBlock(
     `-- ${DO_NOT_EDIT}\nimport Gatekeeper.${mod}.Model\n\nset_option linter.unusedSimpArgs false\n\nnamespace Gatekeeper.${mod}\n`,
   );
-  pushBlock(`theorem initial_holds : invariantHolds initial = true := by\n  decide\n`, {
+  const invTrace = ir.invariants.length ? ir.invariants.map(iLabel).join("; ") : "none declared";
+  pushBlock(`${theoremDoc(`The initial state satisfies the bounds and every invariant. Invariants: ${invTrace}.`)}theorem initial_holds : invariantHolds initial = true := by\n  decide\n`, {
     id: "initial_holds",
     kind: "initial",
     goal: "the initial state satisfies the bounds and every invariant: invariantHolds initial = true",
@@ -403,9 +442,12 @@ end Gatekeeper.${mod}
       `  all_goals (repeat' split at hs)`,
       `  all_goals (cases hs <;> simp_all [${simpList(ts.flatMap((t) => [`guard_t${t.index}`, `effect_t${t.index}`]))}] <;> omega)`,
     ].join("\n");
+    const doc = theoremDoc(
+      `Event ${ev.name} keeps every invariant. Transitions: ${ts.length ? ts.map(tLabel).join("; ") : "none"}. Invariants: ${invTrace}.`,
+    );
     pushBlock(
-      `theorem ${name} (${ST} ${ST}' : Machine)${binders(ev)} (h : invariantHolds ${ST} = true)\n    (hs : step ${ST} (Event.${lid(ev.name)}${args(ev)}) = Result.applied ${ST}') :\n    invariantHolds ${ST}' = true := by\n${tactic}\n`,
-      { id: name, kind: "preserve", goal },
+      `${doc}theorem ${name} (${ST} ${ST}' : Machine)${binders(ev)} (h : invariantHolds ${ST} = true)\n    (hs : step ${ST} (Event.${lid(ev.name)}${args(ev)}) = Result.applied ${ST}') :\n    invariantHolds ${ST}' = true := by\n${tactic}\n`,
+      { id: name, kind: "preserve", goal, event: ev.name },
     );
   }
 
@@ -418,9 +460,10 @@ end Gatekeeper.${mod}
         ...caseSplit(ev),
         `  all_goals (simp_all [guard_t${a.index}, guard_t${b.index}] <;> omega)`,
       ].join("\n");
+      const doc = theoremDoc(`Equal-priority transitions of ${ev.name} never both apply: ${tLabel(a)}; ${tLabel(b)}.`);
       pushBlock(
-        `theorem ${name} (${ST} : Machine)${binders(ev)} :\n    (guard_t${a.index} ${ST}${args(ev)} && guard_t${b.index} ${ST}${args(ev)}) = false := by\n${tactic}\n`,
-        { id: name, kind: "disjoint", goal },
+        `${doc}theorem ${name} (${ST} : Machine)${binders(ev)} :\n    (guard_t${a.index} ${ST}${args(ev)} && guard_t${b.index} ${ST}${args(ev)}) = false := by\n${tactic}\n`,
+        { id: name, kind: "disjoint", goal, event: ev.name, transitions: [a.index, b.index] },
       );
     }
   }
@@ -576,11 +619,6 @@ ${upper}_API int32_t ${prefix}_step(const int64_t *state, uint32_t event, const 
     return `  case ${i}: return ${checks.join(" && ")};`;
   });
   const shim = `/* ${DO_NOT_EDIT} */
-#ifdef _WIN32
-/* windows.h must come before lean.h: lean.h includes <stdnoreturn.h>, which breaks windows.h under clang-cl. */
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
 #include "${prefix}.h"
 #include <lean/lean.h>
 
@@ -619,11 +657,15 @@ static void init_body(void) {
 }
 
 #ifdef _WIN32
-static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
-static BOOL CALLBACK init_once_cb(PINIT_ONCE once, PVOID param, PVOID *context) {
+/* One-time initialisation through kernel32. The two declarations replace <windows.h>, which the Lean toolchain's
+   own clang does not ship in full and which does not combine with lean.h under clang-cl. */
+typedef struct { void *ptr; } gk_init_once_t;
+__declspec(dllimport) int __stdcall InitOnceExecuteOnce(gk_init_once_t *once, int (__stdcall *fn)(gk_init_once_t *, void *, void **), void *param, void **context);
+static gk_init_once_t init_once = {0};
+static int __stdcall init_once_cb(gk_init_once_t *once, void *param, void **context) {
   (void)once; (void)param; (void)context;
   init_body();
-  return TRUE;
+  return 1;
 }
 int32_t ${prefix}_init(void) {
   if (!InitOnceExecuteOnce(&init_once, init_once_cb, NULL, NULL)) return 1;
@@ -868,9 +910,12 @@ export const LEAN_USAGE = 4;
 
 function usage(): number {
   process.stderr.write(
-    "usage: gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove]\n" +
+    "usage: gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove] [--verbose] [--profile] [--json out.json]\n" +
       "  Writes the Lean model, proofs, exports, root module, header and C shim, then runs `lake build` in --out\n" +
-      "  (the proof step) unless --no-prove is given. Exit 3 when a proof fails; the failing goals are printed.\n",
+      "  (the proof step) unless --no-prove is given. Exit 3 when a proof fails: each failing obligation is explained\n" +
+      "  in spec terms with a counterexample when one exists. The raw Lean output is saved to\n" +
+      "  <out>/.lake/gatekeeper-lake-build.log; --verbose also prints it. --profile times every theorem with\n" +
+      "  Lean's profiler (one more pass over the proofs). --json writes the result, timings and diagnoses.\n",
   );
   return LEAN_USAGE;
 }
@@ -887,17 +932,60 @@ export function failedObligations(output: string, obligations: Obligation[]): Ob
   return [...failed.values()];
 }
 
+// Per-theorem times from Lean's profiler: elaborates Proofs.lean once more with trace.profiler on.
+function profileProofs(leanDir: string, mod: string): Timed[] {
+  const r = spawnSync("lake", ["env", "lean", "-Dtrace.profiler=true", "-Dtrace.profiler.threshold=0", join("Gatekeeper", mod, "Proofs.lean")], {
+    cwd: leanDir,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  return parseProfilerTimings(`${r.stdout ?? ""}${r.stderr ?? ""}`);
+}
+
+// The proof-time summary printed after `lake build`.
+export function timingLines(t: ProofTiming): string[] {
+  const out: string[] = [];
+  const mods = t.modules.filter((m) => /\.(Model|Proofs|Export)$/.test(m.name));
+  out.push(
+    `proof time: ${formatMs(t.totalMs)} total (lake build)` +
+      (mods.length ? `; ${mods.map((m) => `${m.name.split(".").pop()} ${formatMs(m.ms)}${m.ok === false ? " (failed)" : ""}`).join(", ")}` : "; nothing rebuilt"),
+  );
+  if (t.theorems?.length) {
+    const sorted = [...t.theorems].sort((a, b) => b.ms - a.ms);
+    for (const th of sorted) out.push(`  ${formatMs(th.ms).padStart(7)}  ${th.name}${th.ok === false ? " (failed)" : ""}`);
+  }
+  return out;
+}
+
+export interface LeanJson {
+  spec: string;
+  ok: boolean;
+  code: number;
+  obligations: number;
+  failed: Diagnosis[];
+  timing?: ProofTiming;
+  log?: string;
+}
+
 export function runLeanCommand(args: string[]): number {
   let irPath: string | undefined;
   let out = "lean";
   let native = "native";
   let prove = true;
+  let verbose = false;
+  let profile = false;
+  let jsonOut: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--out") out = args[++i] ?? "";
     else if (a === "--native") native = args[++i] ?? "";
     else if (a === "--no-prove") prove = false;
-    else if (a.startsWith("--") || irPath !== undefined) return usage();
+    else if (a === "--verbose") verbose = true;
+    else if (a === "--profile") profile = true;
+    else if (a === "--json") {
+      jsonOut = args[++i];
+      if (!jsonOut) return usage();
+    } else if (a.startsWith("--") || irPath !== undefined) return usage();
     else irPath = a;
   }
   if (!irPath || !out || !native) return usage();
@@ -907,8 +995,10 @@ export function runLeanCommand(args: string[]): number {
   }
 
   let result: LeanOutput;
+  let ir: Ir;
   try {
-    result = generateLean(resolve(irPath));
+    ir = JSON.parse(readFileSync(resolve(irPath), "utf8")) as Ir;
+    result = generateLean(ir);
   } catch (err) {
     process.stderr.write(`generation failed: ${(err as Error).message}\n`);
     return LEAN_SPEC_INVALID;
@@ -929,18 +1019,54 @@ export function runLeanCommand(args: string[]): number {
   process.stdout.write(`wrote ${result.files.size} files for ${result.cPrefix}\n`);
 
   if (!prove) return LEAN_OK;
+  const started = Date.now();
   const proof = lakeBuild(roots.lean);
+  const totalMs = Date.now() - started;
+  const report: LeanJson = { spec: ir.spec, ok: false, code: LEAN_OK, obligations: result.obligations.length, failed: [] };
+  const finish = (code: number): number => {
+    report.code = code;
+    report.ok = code === LEAN_OK;
+    if (jsonOut) {
+      mkdirSync(dirname(resolve(jsonOut)), { recursive: true });
+      writeFileSync(jsonOut, JSON.stringify(report, null, 2) + "\n", "utf8");
+    }
+    return code;
+  };
+  if (proof.code !== BUILD_OK && proof.code !== BUILD_PROOF_FAILED) {
+    process.stderr.write(proof.message + "\n");
+    return finish(proof.code);
+  }
+
+  const timing: ProofTiming = { totalMs, modules: parseLakeTimings(proof.message) };
+  if (profile) timing.theorems = profileProofs(roots.lean, result.moduleName);
+  report.timing = timing;
+
   if (proof.code === BUILD_OK) {
+    if (verbose) process.stdout.write(proof.message.endsWith("\n") ? proof.message : proof.message + "\n");
     process.stdout.write(`proofs checked: ${result.obligations.length} obligations discharged by lake build\n`);
-    return LEAN_OK;
+    for (const l of timingLines(timing)) process.stdout.write(l + "\n");
+    return finish(LEAN_OK);
   }
-  if (proof.code === BUILD_PROOF_FAILED) {
-    process.stdout.write(proof.message + "\n");
-    const failed = failedObligations(proof.message, result.obligations);
-    for (const ob of failed) process.stderr.write(`OBLIGATION FAILED ${ob.id}: ${ob.goal}\n`);
-    if (failed.length === 0) process.stderr.write("proof step failed; no obligation matched the error location\n");
-    return LEAN_PROOF_FAILED;
+
+  // A proof failed. Save the raw Lean output for experts; explain each failed obligation in spec terms.
+  const log = join(roots.lean, ".lake", "gatekeeper-lake-build.log");
+  try {
+    mkdirSync(dirname(log), { recursive: true });
+    writeFileSync(log, proof.message, "utf8");
+    report.log = log;
+  } catch {
+    // The log is a convenience; the summary below does not depend on it.
   }
-  process.stderr.write(proof.message + "\n");
-  return proof.code;
+  const failed = failedObligations(proof.message, result.obligations);
+  if (verbose || failed.length === 0) process.stdout.write(proof.message + "\n");
+  const diagnoses = diagnose(ir, failed, irPath);
+  report.failed = diagnoses;
+  failed.forEach((ob, i) => {
+    process.stderr.write(`OBLIGATION FAILED ${ob.id}: ${ob.goal}\n`);
+    for (const l of diagnoses[i].lines) process.stderr.write(`  ${l}\n`);
+  });
+  if (failed.length === 0) process.stderr.write("proof step failed; no obligation matched the error location\n");
+  for (const l of timingLines(timing)) process.stdout.write(l + "\n");
+  if (report.log && !verbose) process.stderr.write(`raw Lean output: ${report.log} (or rerun with --verbose)\n`);
+  return finish(LEAN_PROOF_FAILED);
 }

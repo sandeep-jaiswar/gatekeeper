@@ -125,6 +125,10 @@ Integers are decimal strings (64-bit safe). The document is deterministic for th
   count of any event.
 - `abiVersion` = first 32 bits of SHA-256 of the canonical IR content (everything except
   `abiVersion`), read big-endian. Any change to behaviour or layout changes it.
+- The optional top-level `metadata` object (traceability ids, requirement references and descriptions of
+  transitions and invariants) is **excluded** from `abiVersion`: it documents rules without changing what they
+  do, so tagging a rule never invalidates a built oracle or binding. It is present only when the spec declares
+  some, and generators may ignore it (the Lean generator turns it into doc comments).
 
 ### Expression AST (JSON)
 

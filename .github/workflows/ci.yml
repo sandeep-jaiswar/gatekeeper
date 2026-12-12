@@ -13,8 +13,15 @@ permissions:
 
 jobs:
   core:
-    name: core (validation, checker, traces, IR, report, drift)
-    runs-on: ubuntu-latest
+    name: core (validation, checker, traces, IR, report, drift) (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -43,6 +50,11 @@ jobs:
           node dist/cli.js replay examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces
           node dist/cli.js report examples/person-lifecycle/spec/person-lifecycle.yaml --traces examples/person-lifecycle/spec/traces \
             --min-coverage 1 --junit build/person-lifecycle.junit.xml --json build/person-lifecycle.json
+      - name: requirements traceability matrix and reports
+        run: |
+          node dist/cli.js check examples/order-lifecycle/spec/order-lifecycle.yaml --json build/order-check.json --junit build/order-check.junit.xml
+          node dist/cli.js trace-matrix examples/order-lifecycle/spec/order-lifecycle.yaml \
+            --traces examples/order-lifecycle/spec/traces --format md --out build/order-matrix.md
       - name: negative fixtures are rejected with the right rule
         run: |
           for f in spec/invalid/*.yaml; do
@@ -69,15 +81,19 @@ jobs:
           fi
 
   lean:
-    name: Lean proofs (core counter, order and person examples)
-    runs-on: ubuntu-latest
+    name: Lean proofs (core counter, order and person examples) (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: lake build (type-checks each model and checks every proof)
         run: |
           for d in lean examples/order-lifecycle/lean examples/person-lifecycle/lean; do
@@ -93,8 +109,18 @@ jobs:
     # gatekeeper test (docs/plan/10-functional-testing.md): the proved Lean model is the oracle, the hand-written
     # implementations in examples/counter-sut are the systems under test. Correct ones must pass; the seeded bugs
     # must be found (exit 5). The reference SUT runs cross-check the Lean oracle against the interpreter.
-    name: functional testing with the Lean oracle
-    runs-on: ubuntu-latest
+    name: functional testing with the Lean oracle (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows has no python3 launcher from setup-python.
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -108,11 +134,8 @@ jobs:
         with:
           go-version: '1.23'
           cache: false
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - run: npm ci
       - name: build the proofs and the oracle executables
         run: |
@@ -125,7 +148,7 @@ jobs:
         run: |
           node dist/cli.js test spec/counter.yaml --sut "node examples/counter-sut/counter_sut.mjs" \
             --traces examples/java-counter/traces --count 200 --junit build/test-counter.junit.xml --json build/test-counter.json
-          node dist/cli.js test spec/counter.yaml --sut "python3 examples/counter-sut/counter_sut.py" --count 200
+          node dist/cli.js test spec/counter.yaml --sut "$PY examples/counter-sut/counter_sut.py" --count 200
       - name: seeded bugs are found (exit 5) with a minimal counterexample
         run: |
           for bug in no-done restart; do
@@ -143,10 +166,14 @@ jobs:
       - name: generated adapters (Node, Python, Go) pass against the Lean oracle
         run: |
           test -z "$(gofmt -l examples/counter-adapters/go)" || { gofmt -l examples/counter-adapters/go; echo "generated Go is not gofmt-clean"; exit 1; }
-          (cd examples/counter-adapters/go && go vet ./... && go build -o "$RUNNER_TEMP/counter-adapter" .)
+          # The SUT command runs through the platform shell (cmd on Windows), so give it a native path with .exe.
+          adapter="$PWD/build/counter-adapter"
+          [ "$RUNNER_OS" = Windows ] && adapter="$(cygpath -w "$adapter").exe"
+          mkdir -p build
+          (cd examples/counter-adapters/go && go vet ./... && go build -o "$adapter" .)
           node dist/cli.js test spec/counter.yaml --sut "node examples/counter-adapters/node/counter.adapter.mjs" --count 200
-          node dist/cli.js test spec/counter.yaml --sut "python3 examples/counter-adapters/python/counter_adapter.py" --count 200
-          node dist/cli.js test spec/counter.yaml --sut "$RUNNER_TEMP/counter-adapter" --count 200
+          node dist/cli.js test spec/counter.yaml --sut "$PY examples/counter-adapters/python/counter_adapter.py" --count 200
+          node dist/cli.js test spec/counter.yaml --sut "$adapter" --count 200
       - name: config-driven HTTP adapter against the example REST service (correct passes, bug exits 5)
         run: |
           node examples/counter-http/server.mjs --port 18080 & ok=$!
@@ -159,6 +186,19 @@ jobs:
           set -e
           kill $ok $bad
           [ "$code" = 5 ] || { echo "the buggy service was not caught (exit $code)"; exit 1; }
+      - name: partial observation and reset-by-events (HTTP service hides a field, resets only to initial)
+        run: |
+          node examples/counter-http/server.mjs --port 18082 --hide armed & ok=$!
+          node examples/counter-http/server.mjs --port 18083 --hide armed --bug no-done & bad=$!
+          sleep 1
+          COUNTER_URL=http://127.0.0.1:18082 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml --count 200 \
+            --traces examples/java-counter/traces
+          set +e
+          COUNTER_URL=http://127.0.0.1:18083 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml
+          code=$?
+          set -e
+          kill $ok $bad
+          [ "$code" = 5 ] || { echo "the buggy service was not caught in partial mode (exit $code)"; exit 1; }
       - name: Lean oracle agrees with the reference interpreter on the domain examples
         run: |
           for s in order-lifecycle person-lifecycle; do
@@ -166,6 +206,51 @@ jobs:
             node dist/cli.js test $d/spec/$s.yaml --lean $d/lean --sut "node tools/reference_sut.mjs $d/spec/$s.yaml" \
               --traces $d/spec/traces --count 500 --length 30
           done
+
+  action:
+    # The composite action at the repository root (action.yml), used from this checkout the way a user would use
+    # sandeep-jaiswar/gatekeeper@<ref>: validate, check, prove, test against the Lean oracle and report on the
+    # counter spec, then a seeded bug that the action must report as exit 5 without losing the reports.
+    name: GitHub Action (uses ./)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: counter spec, all steps
+        id: counter
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: validate,check,prove,test,report
+          lean-dir: lean
+          native-dir: native
+          sut: node examples/counter-sut/counter_sut.mjs
+          traces: examples/java-counter/traces
+          count: '100'
+          artifact-name: gatekeeper-reports-counter
+      - name: the reports and the summary exist
+        run: |
+          for f in counter.test.junit.xml counter.test.json counter.test.html counter.report.junit.xml counter.report.json counter.report.html; do
+            test -s "gatekeeper-reports/$f" || { echo "missing gatekeeper-reports/$f"; exit 1; }
+          done
+          grep -q "transition coverage" gatekeeper-reports/counter.test.html
+          test "${{ steps.counter.outputs.exit-code }}" = 0
+      - name: a seeded bug is reported (exit 5) and the reports are still written
+        id: buggy
+        continue-on-error: true
+        uses: ./
+        with:
+          spec: spec/counter.yaml
+          steps: test
+          lean-dir: lean
+          sut: node examples/counter-sut/counter_sut.mjs --bug no-done
+          report-dir: gatekeeper-reports-bug
+          upload-artifact: 'false'
+          summary: 'false'
+      - name: the bug run failed with exit code 5 and left a counterexample in the HTML
+        run: |
+          test "${{ steps.buggy.outcome }}" = failure
+          test "${{ steps.buggy.outputs.exit-code }}" = 5
+          grep -q "Minimal counterexample" gatekeeper-reports-bug/counter.test.html
 
   install:
     # The onboarding path a new user takes (docs/wiki/Installation.md), on every supported OS: the install script
@@ -214,52 +299,80 @@ jobs:
           gatekeeper adapter gatekeeper/ticket.yaml --lang node --out gatekeeper/adapter
 
   native:
-    name: native libraries and trace replay through the C ABI
-    runs-on: ubuntu-latest
+    name: native libraries and trace replay through the C ABI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: lake build (produces the Lean C output)
         working-directory: lean
         run: lake build
+      - name: pick the library extension and, on Windows, the compiler
+        # On Windows the native library is built with the clang that ships with the Lean toolchain (Ninja as the
+        # generator), the same choice `gatekeeper build` makes; no Visual Studio shell is needed.
+        run: |
+          case "$RUNNER_OS" in
+            Linux) echo "GK_EXT=so" >> "$GITHUB_ENV" ;;
+            macOS) echo "GK_EXT=dylib" >> "$GITHUB_ENV" ;;
+            Windows)
+              pip install ninja
+              prefix="$(cd lean && lean --print-prefix | tr '\\' '/')"
+              echo "GK_EXT=dll" >> "$GITHUB_ENV"
+              echo "GK_CMAKE_GEN=-G Ninja -DCMAKE_C_COMPILER=$prefix/bin/clang.exe" >> "$GITHUB_ENV" ;;
+          esac
       - name: build and run the counter's C ABI test
         run: |
-          LEAN_PREFIX="$(cd lean && lean --print-prefix)"
-          cmake -S native -B build/counter -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$PWD/lean/.lake/build/ir"
+          ws="$(pwd -W 2>/dev/null || pwd)"   # a native path on Windows, where CMake cannot read /d/a/...
+          LEAN_PREFIX="$(cd lean && lean --print-prefix | tr '\\' '/')"
+          cmake -S native -B build/counter $GK_CMAKE_GEN -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$ws/lean/.lake/build/ir"
           cmake --build build/counter
           ctest --test-dir build/counter --output-on-failure
       - name: build the shared library for the order and person examples
         run: |
+          ws="$(pwd -W 2>/dev/null || pwd)"
           for s in order-lifecycle person-lifecycle; do
             d=examples/$s
             (cd $d/lean && lake build)   # the C output the library links comes from this build
-            LEAN_PREFIX="$(cd $d/lean && lean --print-prefix)"
+            LEAN_PREFIX="$(cd $d/lean && lean --print-prefix | tr '\\' '/')"
             # The C prefix comes from the IR, the one place the rule lives (src/ir.ts cPrefixOf).
             prefix="$(node -p "JSON.parse(require('fs').readFileSync('$d/spec/$s.ir.json','utf8')).cPrefix")"
-            cmake -S native -B build/$s -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$PWD/$d/lean/.lake/build/ir" \
-              -DGK_SHIM_DIR="$PWD/$d/native" -DGK_SPEC="$prefix" -DGK_C_TEST=
+            cmake -S native -B build/$s $GK_CMAKE_GEN -DLEAN_PREFIX="$LEAN_PREFIX" -DLEAN_IR_DIR="$ws/$d/lean/.lake/build/ir" \
+              -DGK_SHIM_DIR="$ws/$d/native" -DGK_SPEC="$prefix" -DGK_C_TEST=
             cmake --build build/$s
           done
       - name: replay the trace sets through each shared library
         run: |
-          python3 tools/native_replay.py build/counter/libgk_counter.so spec/counter.ir.json examples/java-counter/traces
-          python3 tools/native_replay.py build/order-lifecycle/libgk_order_lifecycle.so \
+          $PY tools/native_replay.py build/counter/libgk_counter.$GK_EXT spec/counter.ir.json examples/java-counter/traces
+          $PY tools/native_replay.py build/order-lifecycle/libgk_order_lifecycle.$GK_EXT \
             examples/order-lifecycle/spec/order-lifecycle.ir.json examples/order-lifecycle/spec/traces
-          python3 tools/native_replay.py build/person-lifecycle/libgk_person_lifecycle.so \
+          $PY tools/native_replay.py build/person-lifecycle/libgk_person_lifecycle.$GK_EXT \
             examples/person-lifecycle/spec/person-lifecycle.ir.json examples/person-lifecycle/spec/traces
 
   java-counter:
     # The domain-neutral sample: the generated conformance test runs the team's implementation through the trace
     # set. The negative fixture (a corrupted trace set) must fail; build.sh checks that and reports the step.
-    name: Java 21 sample (generate, conformance, negative fixture)
-    runs-on: ubuntu-latest
+    name: Java 21 sample (generate, conformance, negative fixture) (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -279,11 +392,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: install elan (Lean toolchain manager)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
       - name: the same CounterImpl, through the generated CounterTestAdapter, judged by the Lean oracle
         run: |
           npm ci && npm run build

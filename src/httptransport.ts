@@ -180,6 +180,8 @@ export class Transport {
   private httpAgent = new http.Agent({ keepAlive: true });
   private httpsAgent: https.Agent;
   private tlsOptions: tls.ConnectionOptions;
+  private inflight = new Set<AbortController>();
+  private abortSeq = 0;
 
   constructor(private o: TransportOptions) {
     const t = o.tls ?? {};
@@ -207,7 +209,9 @@ export class Transport {
       return Math.round(cap / 2 + (random() * cap) / 2);
     };
     const retries = s.retryAllowed ? s.retry.retries : 0;
+    const seq = this.abortSeq;
     for (let attempt = 0; ; attempt++) {
+      if (this.abortSeq !== seq) throw new TransportError("aborted (the case timed out)", "ABORTED");
       try {
         const r = await this.follow(s);
         if (attempt < retries && s.retry.statuses.includes(r.status)) {
@@ -259,6 +263,7 @@ export class Transport {
 
   private once(url: URL, method: string, headers: Record<string, string>, body: string | undefined, timeoutMs: number): Promise<RawResponse> {
     const ac = new AbortController();
+    this.inflight.add(ac);
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     const proxy = proxyFor(url, this.o.proxy, this.o.env);
     const payload = body === undefined ? undefined : Buffer.from(body, "utf8");
@@ -318,7 +323,10 @@ export class Transport {
       .catch((e: unknown) => {
         throw fail(e);
       })
-      .finally(() => clearTimeout(timer));
+      .finally(() => {
+        clearTimeout(timer);
+        this.inflight.delete(ac);
+      });
   }
 
   // Opens a CONNECT tunnel through an http:// proxy to the target's host and port.
@@ -352,6 +360,12 @@ export class Transport {
       });
       req.end();
     });
+  }
+
+  // Fails every request in flight now, and stops the retries of the ones waiting to be retried.
+  abortAll(): void {
+    this.abortSeq++;
+    for (const ac of this.inflight) ac.abort();
   }
 
   close(): void {
