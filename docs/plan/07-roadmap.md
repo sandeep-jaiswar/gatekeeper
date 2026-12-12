@@ -2,6 +2,11 @@
 
 Phases are ordered by dependency. Each phase ends with a demo the team can run.
 
+**Status in this repository.** Phases 1 and 2 are implemented (Java binding and the generic core; the Node,
+Python and Go adapters use the JSON-lines protocol instead of native bindings). Phase 0.5 (the binding spike)
+and phases 3 and 4 (TypeScript Node-API and C# P/Invoke bindings) are not implemented. Whether to keep or drop
+them is an open decision; until it is recorded, treat those phases as planned, not delivered.
+
 ## Phase 0 — Foundations (repo, spec, plan)
 
 - Repository, README, plan documents (this folder).
@@ -31,8 +36,8 @@ Validates the riskiest assumptions in [08-lean-backend.md](08-lean-backend.md) a
 - Scalar C ABI generation and the CMake build.
 - Reference interpreter and trace generator.
 - `gatekeeper validate | lean | build | traces` commands.
-- **Exit:** the order-lifecycle spec generates a Lean model whose invariants and overflow
-  obligations are proved, and the shared library builds on Linux and macOS.
+- **Exit:** the order-lifecycle spec generates a Lean model whose invariants and bounds
+  preservation are proved, and the shared library builds on Linux and macOS.
 
 ## Phase 2 — Java binding
 

@@ -30,7 +30,9 @@ have the Java, TypeScript and C# services call that library for the modelled log
 Proven in Lean, for all states:
 - the invariants in the spec hold in every reachable state;
 - the step function is deterministic;
-- arithmetic in the spec's bounds does not overflow 64-bit integers.
+- every value a state can hold stays within its declared bounds. The validator requires those bounds
+  to fit in 64 bits, so stored values never overflow the C representation. Intermediate arithmetic in
+  the model is exact (unbounded `Int`), and a result outside the bounds is a spec error, not a wrap.
 
 Tested, not proven:
 - the bindings marshal values correctly across the C boundary;
@@ -40,6 +42,9 @@ Tested, not proven:
   check that.
 
 ## Languages
+
+> **Status.** Java is implemented. TypeScript and C# bindings are not implemented in this repository; the
+> Node, Python and Go adapters use the JSON-lines protocol. See [07-roadmap.md](07-roadmap.md).
 
 | Order | Language   | Binding technology                 | Packaging          |
 |-------|------------|------------------------------------|--------------------|

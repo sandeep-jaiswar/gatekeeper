@@ -209,7 +209,7 @@ use it outside a throwaway test environment.
 By default `HTTPS_PROXY` (for https URLs), `HTTP_PROXY` (for http URLs) and `NO_PROXY` are honoured, in upper or
 lower case. `NO_PROXY` takes comma-separated hosts (a name also covers its subdomains), `.domain` and
 `*.domain` forms, IP addresses, optional `:port`, and `*`. CIDR ranges are not supported. An explicit setting
-wins:
+wins, and it does not read the environment: its own `noProxy` list is the only exemption list it uses:
 
 ```yaml
 proxy: http://user:${env:PROXY_PASS}@proxy.corp:3128   # credentials become Proxy-Authorization

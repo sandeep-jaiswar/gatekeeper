@@ -63,11 +63,13 @@ For each invariant the generator emits:
 1. **Initial state** — `invariant initState`.
 2. **Preservation** — for every event `e` and state `s`, if `invariant s` and
    `step s e = .applied s'`, then `invariant s'`.
-3. **No overflow** — when the spec bounds are declared, every arithmetic result stays in
-   the 64-bit range. The Lean model uses unbounded `Int`; the C ABI uses `uint64_t`. This
-   obligation closes that gap.
-4. **Determinism** — follows from `step` being a function. The generator checks that the
-   spec has no overlapping enabled transitions, so `step` never has to choose between them.
+3. **Bounds (no overflow)** — preservation of the bounds is part of `invariantHolds`, so every
+   applied transition leaves each field within its declared range. The validator requires those
+   ranges to fit in 64 bits, so no stored value overflows the C ABI's 64-bit slots. There is no
+   separate overflow theorem; the bounds obligation is the mechanism.
+4. **Determinism** — follows from `step` being a function. The `disjoint_` obligations prove that
+   no two equal-priority transitions of one event are enabled together, so `step` never has to
+   choose between them.
 
 Obligations 1–3 are proved by `omega`, `simp` and `decide` where they apply, and by a
 generated induction proof for preservation. When automation fails, the build reports the

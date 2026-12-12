@@ -140,6 +140,10 @@ proofs or `gatekeeper test`.
 
 Arithmetic is exact, with no overflow. Results are checked against the field's bounds instead.
 
+Proofs cover linear integer arithmetic only. Multiply by a constant (`count * 2`), and divide by a positive constant
+(`total / 100`). A product of two fields, or a division by a field, is accepted by `validate`, `check` and `test`,
+but `lean` reports it as `unsupported-shape`.
+
 > **YAML tip.** Inside a `{ ... }` flow mapping, an expression with `?` and `:` must be quoted:
 > `set: { approvals: "approvals > 1 ? 2 : approvals + 1" }`. Otherwise YAML reads the `:` as a key separator.
 > Quoting any expression is always safe.

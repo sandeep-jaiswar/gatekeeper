@@ -23,8 +23,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -91,7 +91,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: install elan (Lean toolchain manager, pinned and checksum-verified)
         uses: ./.github/actions/setup-lean
       - name: lake build (type-checks each model and checks every proof)
@@ -122,15 +122,15 @@ jobs:
       # Windows has no python3 launcher from setup-python.
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.23'
           cache: false
@@ -176,9 +176,10 @@ jobs:
           node dist/cli.js test spec/counter.yaml --sut "$adapter" --count 200
       - name: config-driven HTTP adapter against the example REST service (correct passes, bug exits 5)
         run: |
+          wait_port() { for i in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$1/" && return 0; sleep 0.2; done; echo "server on port $1 did not start"; return 1; }
           node examples/counter-http/server.mjs --port 18080 & ok=$!
           node examples/counter-http/server.mjs --port 18081 --bug no-done & bad=$!
-          sleep 1
+          wait_port 18080 && wait_port 18081
           COUNTER_URL=http://127.0.0.1:18080 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http.yaml --count 200
           set +e
           COUNTER_URL=http://127.0.0.1:18081 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http.yaml
@@ -188,9 +189,10 @@ jobs:
           [ "$code" = 5 ] || { echo "the buggy service was not caught (exit $code)"; exit 1; }
       - name: partial observation and reset-by-events (HTTP service hides a field, resets only to initial)
         run: |
+          wait_port() { for i in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$1/" && return 0; sleep 0.2; done; echo "server on port $1 did not start"; return 1; }
           node examples/counter-http/server.mjs --port 18082 --hide armed & ok=$!
           node examples/counter-http/server.mjs --port 18083 --hide armed --bug no-done & bad=$!
-          sleep 1
+          wait_port 18082 && wait_port 18083
           COUNTER_URL=http://127.0.0.1:18082 node dist/cli.js test spec/counter.yaml --http examples/counter-http/gatekeeper-http-partial.yaml --count 200 \
             --traces examples/java-counter/traces
           set +e
@@ -214,7 +216,7 @@ jobs:
     name: GitHub Action (uses ./)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: counter spec, all steps
         id: counter
         uses: ./
@@ -263,8 +265,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - name: a local branch for the script to clone
@@ -311,8 +313,8 @@ jobs:
     env:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - name: install elan (Lean toolchain manager, pinned and checksum-verified)
@@ -374,8 +376,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -388,7 +390,7 @@ jobs:
         run: bash examples/java-counter/build.sh
       - name: code generator unit tests
         run: mvn -B -f adapters/java/gatekeeper-codegen/pom.xml test
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm

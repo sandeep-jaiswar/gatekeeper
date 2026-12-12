@@ -113,7 +113,9 @@ const splitList = (v: string | undefined): string[] => (v ? v.split(",").map((s)
 // case), minus the NO_PROXY exemptions.
 export function proxyFor(target: URL, setting: ProxySetting, env: NodeJS.ProcessEnv = process.env): URL | undefined {
   if (setting.mode === "none") return undefined;
-  const noProxy = setting.mode === "url" && setting.noProxy ? setting.noProxy : splitList(env.NO_PROXY ?? env.no_proxy);
+  // An explicit proxy in the config is used as written: its own noProxy list decides exemptions, and the
+  // environment's NO_PROXY is not consulted. Only the default setting reads NO_PROXY.
+  const noProxy = setting.mode === "url" ? setting.noProxy ?? [] : splitList(env.NO_PROXY ?? env.no_proxy);
   let proxy: string | undefined;
   if (setting.mode === "url") proxy = setting.url;
   else proxy = target.protocol === "https:" ? (env.HTTPS_PROXY ?? env.https_proxy) : (env.HTTP_PROXY ?? env.http_proxy);

@@ -44,8 +44,8 @@ generator all read it, so they cannot disagree about the spec.
 
 ### 3. Lean generator
 Writes `Model.lean` (types, `step`, `invariant`), `Export.lean` (scalar `@[export]`
-functions) and `Proofs.lean` (one preservation theorem per invariant, plus the overflow
-and determinism obligations). Details in [08-lean-backend.md](08-lean-backend.md).
+functions) and `Proofs.lean` (an initial-state theorem, preservation theorems per event, and
+disjointness theorems for equal-priority transitions). Details in [08-lean-backend.md](08-lean-backend.md).
 
 ### 4. Lean build
 Runs `lake build`. Any unsolved obligation fails the build and names the transition and
