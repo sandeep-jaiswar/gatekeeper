@@ -107,6 +107,27 @@ What to do:
 - **Fix the code**, or, if the spec is what is wrong, fix the spec, re-prove it and rerun.
 - **Keep the trace** in your traces directory, so the scenario runs on every future build.
 
+## Timings
+
+Every run ends with the total time and the slowest scenarios:
+
+```text
+time: 4.21 s wall, 4 workers
+slowest cases: random-42-0003 812 ms, witness-002-Tick 640 ms, random-42-0017 590 ms
+```
+
+A scenario that outlasts `--case-timeout` fails with `the case did not finish within N ms (--case-timeout)`.
+The reports carry the same numbers, in milliseconds (JSON) or seconds (JUnit `time`):
+
+- JSON `timing.wallMs`, `timing.jobs`, `timing.slowest`.
+- JSON `timing.cases[]`: `ms` for the whole scenario, split into `oracleMs` (asking the model), `resetMs`,
+  `stepsMs` (the SUT's steps) and `shrinkMs`.
+- JSON `timing.events`: per event, the number of SUT steps and their `totalMs` and `maxMs`, to find the slow
+  endpoint.
+- JUnit `time` on every `<testcase>` and on the `<testsuite>`.
+
+Everything in the JSON outside `timing`, and the JUnit file apart from `time`, is identical for any `--jobs`.
+
 ## A trace contradicts the model (exit 5, `TRACE ERROR`)
 
 ```text

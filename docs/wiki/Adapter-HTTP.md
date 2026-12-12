@@ -138,6 +138,26 @@ http:
   spec's bounds it is reported as not run. `reset.to: any` is the default for a reset that sends the state.
   `--reset initial|any` overrides it.
 
+## Parallel runs
+
+`gatekeeper test --jobs N` runs N scenarios at once. Each worker resets and reads the service, so workers that
+share one instance would overwrite each other's state. Unless the config says how workers are kept apart, the
+HTTP adapter runs one scenario at a time and prints a note. Two ways to opt in:
+
+```yaml
+baseUrls: [http://127.0.0.1:8080, http://127.0.0.1:8081, http://127.0.0.1:8082]   # one instance per worker
+```
+
+```yaml
+baseUrl: http://127.0.0.1:808{{worker}}          # or a tenant per worker:
+headers: { X-Tenant: "test-{{worker}}" }
+reset: { method: PUT, path: "/tenants/{{worker}}/state", body: { ... } }
+```
+
+`{{worker}}` is the worker number, 0 to N-1, and works in the base URL, headers, paths and bodies (a body value
+that is exactly `"{{worker}}"` becomes a JSON number). With `baseUrls`, `--jobs` is lowered to the number of
+URLs. The service must hold independent state per instance or tenant.
+
 ## The test-only reset endpoint
 
 Gatekeeper must put the service into a known state before each scenario. Expose an endpoint that exists only

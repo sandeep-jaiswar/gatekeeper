@@ -19,7 +19,7 @@ import {
 import { initialState } from "../interpreter.js";
 import { buildIR, irJson } from "../ir.js";
 import { generateLean, LAKEFILE, LEAN_TOOLCHAIN } from "../lean.js";
-import { InterpreterOracle, LeanOracle, Oracle, oracleExePath } from "../oracle.js";
+import { InterpreterOracle, LeanOracle, Oracle, OracleError, oracleExePath } from "../oracle.js";
 import { loadSpec, Spec } from "../spec.js";
 import { ProcessSut } from "../sut.js";
 import { decodeTrace, encodeTrace, replayTrace } from "../traces.js";
@@ -181,4 +181,101 @@ test("lean oracle: the proved model judges the counter and finds the same bug", 
   const bad = await run(spec, lean, "no-done", { maxFailures: 1 });
   assert.equal(bad.failed, 1);
   assert.match(bad.cases.find((c) => c.status === "fail")!.failure!.message, /phase is RUNNING, expected DONE/);
+});
+
+// ---- parallel runs and timings -----------------------------------------------------------------------
+
+const withoutTimes = (xml: string): string => xml.replace(/ time="[^"]*"/g, "");
+const jsonWithoutTiming = (spec: Spec, r: Awaited<ReturnType<typeof runFunctionalTests>>) => {
+  const { timing, ...rest } = JSON.parse(functionalJson(spec, r)) as { timing: unknown };
+  assert.ok(timing);
+  return rest;
+};
+
+async function runJobs(spec: Spec, oracle: Oracle, jobs: number, bug: string | undefined, o: Partial<FunctionalOptions> = {}) {
+  const suts = Array.from({ length: jobs }, (_, w) => new ProcessSut(spec, sutCmd(bug), 10_000, undefined, {}, w));
+  const seen: string[] = [];
+  try {
+    const r = await runFunctionalTests(spec, oracle, suts, opts({ ...o, onCase: (c) => seen.push(c.name) }));
+    return { r, seen };
+  } finally {
+    suts.forEach((s) => s.close());
+    oracle.close();
+  }
+}
+
+for (const bug of [undefined, "no-done", "restart"]) {
+  test(`parallel: jobs=4 gives the same cases, verdicts, counterexamples and reports as jobs=1 (${bug ?? "correct SUT"})`, async () => {
+    const spec = counter();
+    const one = await runJobs(spec, new InterpreterOracle(spec), 1, bug, { count: 30, maxFailures: 2 });
+    const four = await runJobs(spec, new InterpreterOracle(spec), 4, bug, { count: 30, maxFailures: 2 });
+    assert.deepEqual(four.seen, one.seen, "onCase is called in case order");
+    assert.deepEqual(four.r.cases.map((c) => c.name), one.r.cases.map((c) => c.name));
+    assert.deepEqual(jsonWithoutTiming(spec, four.r), jsonWithoutTiming(spec, one.r));
+    assert.equal(withoutTimes(functionalJunit(spec, four.r)), withoutTimes(functionalJunit(spec, one.r)));
+    assert.equal(four.r.timing.jobs, 4);
+    assert.equal(one.r.timing.jobs, 1);
+    if (bug) assert.equal(one.r.failed, 2);
+    else assert.equal(one.r.failed, 0);
+  });
+}
+
+test("parallel: timings are in the JSON and JUnit reports", async () => {
+  const spec = counter();
+  const { r } = await runJobs(spec, new InterpreterOracle(spec), 2, undefined, { count: 5 });
+  const doc = JSON.parse(functionalJson(spec, r)) as {
+    timing: { wallMs: number; jobs: number; cases: { case: string; ms: number; stepsMs: number; resetMs: number; oracleMs: number; shrinkMs: number }[]; events: Record<string, { steps: number; totalMs: number }>; slowest: { case: string }[] };
+  };
+  assert.equal(doc.timing.jobs, 2);
+  assert.ok(doc.timing.wallMs > 0);
+  assert.equal(doc.timing.cases.length, r.cases.length);
+  assert.ok(doc.timing.cases.every((c) => c.ms > 0 && c.stepsMs >= 0 && c.resetMs >= 0));
+  assert.ok(doc.timing.events.Tick.steps > 0 && doc.timing.events.Tick.totalMs >= 0);
+  assert.ok(doc.timing.slowest.length > 0 && doc.timing.slowest.length <= 5);
+  const xml = functionalJunit(spec, r);
+  assert.match(xml, /<testsuite [^>]*time="\d+\.\d{3}"/);
+  assert.equal((xml.match(/<testcase [^>]*time="\d+\.\d{3}"/g) ?? []).length, r.cases.length + 1);
+});
+
+test("parallel: a case that outlasts --case-timeout fails the case, not the run", async () => {
+  const spec = counter();
+  const hang = `node -e "process.stdin.on('data',()=>{})"`;
+  const sut = new ProcessSut(spec, hang, 30_000);
+  try {
+    const t0 = Date.now();
+    const r = await runFunctionalTests(spec, new InterpreterOracle(spec), sut, opts({ count: 2, witnesses: false, maxFailures: 0, shrink: false, caseTimeout: 300 }));
+    assert.equal(r.failed, 2);
+    assert.match(r.cases[0].failure!.message, /did not finish within 300 ms \(--case-timeout\)/);
+    assert.ok(Date.now() - t0 < 20_000);
+  } finally {
+    sut.close();
+  }
+});
+
+test("parallel: an oracle failure ends the run with the first failing case, whatever the workers", async () => {
+  const spec = counter();
+  const honest = new InterpreterOracle(spec);
+  let calls = 0;
+  const flaky: Oracle = {
+    name: "flaky",
+    abi: async () => undefined,
+    step: async (s, e, p) => {
+      if (++calls > 400) throw new OracleError("boom");
+      return honest.step(s, e, p);
+    },
+    close: () => undefined,
+  };
+  const suts = Array.from({ length: 3 }, (_, w) => new ProcessSut(spec, sutCmd(), 10_000, undefined, {}, w));
+  try {
+    await assert.rejects(runFunctionalTests(spec, flaky, suts, opts({ count: 100 })), /boom/);
+  } finally {
+    suts.forEach((s) => s.close());
+  }
+});
+
+test("parallel: the shared Lean oracle answers pipelined requests like one worker", { skip: !existsSync(leanExe) && "lean/ oracle not built (lake build gk_oracle)" }, async () => {
+  const spec = counter();
+  const a = await runJobs(spec, new LeanOracle(spec, leanExe), 1, "no-done", { count: 30, maxFailures: 2 });
+  const b = await runJobs(spec, new LeanOracle(spec, leanExe), 4, "no-done", { count: 30, maxFailures: 2 });
+  assert.deepEqual(jsonWithoutTiming(spec, b.r), jsonWithoutTiming(spec, a.r));
 });

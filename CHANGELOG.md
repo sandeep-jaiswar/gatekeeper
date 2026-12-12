@@ -52,4 +52,8 @@ The first release.
 - **Authoring:** validation errors carry `file:line:col`, `validate --format json|github` emits diagnostics for
   editors and CI annotations, and a JSON Schema for spec format 1 (`schema/gatekeeper-spec-1.schema.json`) gives
   completion and checking in VS Code and JetBrains; `init` writes the schema modeline.
+- **Parallel tests and timings:** `test --jobs N|auto` runs cases on N workers (a SUT process each, one shared
+  oracle; HTTP needs `baseUrls` or `{{worker}}`), with verdicts, counterexamples and reports identical for any N.
+  `--case-timeout` fails a hung case. JSON and JUnit reports carry per-case timings, and the console prints the
+  total time and the slowest cases.
 - **License:** Apache-2.0.
