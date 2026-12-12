@@ -434,7 +434,7 @@ jobs:
         if: runner.os == 'Windows'
         run: pip install ninja
       - name: install the code generator and the Maven plugin locally (not published)
-        run: mvn -B -f adapters/java/pom.xml install -DskipTests
+        run: mvn -B -f adapters/java/pom.xml install
       - name: bundled native library, three starts (cold, warm, damaged cache)
         run: bash examples/java-counter/native-bundle-check.sh
 

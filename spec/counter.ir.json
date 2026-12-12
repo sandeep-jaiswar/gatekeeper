@@ -298,5 +298,8 @@
   },
   "cPrefix": "gk_counter",
   "cStateSlots": 3,
-  "cMaxParams": 1
+  "cMaxParams": 1,
+  "source": {
+    "specSha256": "db6ba51ebedb656ad236a0640672bfcfd471965487644691959eeb4e310e6ac2"
+  }
 }
