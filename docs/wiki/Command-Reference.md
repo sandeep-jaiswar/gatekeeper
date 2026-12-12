@@ -6,13 +6,13 @@ All commands take the spec file first. See [[Reading Results|Reading-Results]] f
 
 | Command | What it does |
 |---|---|
-| `gatekeeper init [dir]` | writes a starter spec to `<dir>/gatekeeper/ticket.yaml` and prints the next commands; never overwrites a file |
+| `gatekeeper init [dir]` | writes a starter spec (with the editor schema modeline) to `<dir>/gatekeeper/ticket.yaml` and prints the next commands; never overwrites a file |
 | `gatekeeper doctor` | checks Node.js, elan and the pinned Lean release (required) and Python, Go, Java, Maven (optional); exit 7 when a required tool is missing |
 | `gatekeeper --version` | prints the Gatekeeper version |
-| `gatekeeper validate <spec.yaml>` | parses and type-checks the spec |
-| `gatekeeper check <spec.yaml> [--depth N]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path |
+| `gatekeeper validate <spec.yaml> [--format text\|json\|github]` | parses and type-checks the spec; errors read `file:line:col: [rule] message`. `--format json` prints `{ok, diagnostics: [{file, line, column, rule, message, path}]}` on stdout; `--format github` prints `::error` annotations (also printed automatically when `GITHUB_ACTIONS=true`) |
+| `gatekeeper check <spec.yaml> [--depth N] [--coverage]` | bounded search for invariant, bounds and priority violations; prints the shortest failing path. `--coverage` also lists the coverage targets the bounded search cannot reach (dead guard branches, unreachable values) |
 | `gatekeeper ir <spec.yaml> [--out <file.json>]` | writes the IR that the generators read |
-| `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
+| `gatekeeper lean <ir.json> [--out lean] [--native native] [--no-prove] [--verbose] [--profile] [--json out.json]` | writes the Lean model, proofs and oracle, then runs `lake build` to check the proofs |
 | `gatekeeper adapter <spec.yaml> --lang node\|python\|go --out <dir> [--name <Pascal>]` | generates a typed adapter; your model file is written once and never overwritten |
 | `gatekeeper test <spec.yaml> (--sut "<cmd>" \| --http <map.yaml>) [options]` | tests your implementation against the proved model |
 
@@ -41,7 +41,7 @@ Scenarios:
 | `--count N` | 100 | number of random walks |
 | `--length N` | 20 | steps per random walk |
 | `--seed N` | 42 | random seed; the same seed gives the same walks |
-| `--no-witnesses` | | skip the one-scenario-per-transition witnesses |
+| `--no-witnesses` | | skip the witnesses: one scenario per transition, plus short scenarios for guard branches, edges, rejections, invariant edges and boundary values that nothing else covers |
 
 Failures and limits:
 
@@ -51,7 +51,10 @@ Failures and limits:
 | `--no-shrink` | | report failures without minimising them |
 | `--shrink-budget N` | 500 | maximum re-runs spent shrinking one failure |
 | `--timeout ms` | 10000 | per request to your adapter or service |
+| `--observe a,b` | all fields | the fields your system exposes; only they are compared (the model tracks the rest). For `--http` it overrides `observe` in the config |
+| `--reset initial` | `any` | your reset can only restore the initial state; other start states are reached by replaying events. For `--http` it overrides `reset.to` |
 | `--min-coverage 0..1` | 1 | required transition coverage; below it, exit 8 |
+| `--min-coverage-<kind> 0..1` | 0 (reported, not gated) | required coverage for one more measure, `<kind>` being `guards`, `mcdc`, `rejections`, `invariants` or `values`; below it, exit 8 ([[what each measures|Reading-Results#coverage-measures]]) |
 
 Output:
 
@@ -72,7 +75,7 @@ trace suite, or to produce coverage evidence for the trace suite itself.
 |---|---|
 | `gatekeeper traces <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]` | writes generated traces (witnesses and random walks, defaults 50 × 12 steps) with their expected results |
 | `gatekeeper replay <spec.yaml> --traces <dir>` | checks that every trace file agrees with the spec |
-| `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit f] [--json f] [--html f]` | replays traces and reports their transition coverage, for CI evidence |
+| `gatekeeper report <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit f] [--json f] [--html f]` | replays traces and reports their transition coverage and the other [[coverage measures|Reading-Results#coverage-measures]], for CI evidence |
 | `gatekeeper verify <spec.yaml> [--depth N]` | `validate`, `ir` and `check` in one step |
 
 ## Native embedding (advanced)

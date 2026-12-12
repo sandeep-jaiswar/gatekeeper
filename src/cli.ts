@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { printDoctor, runDoctor } from "./doctor.js";
 import { init } from "./init.js";
+import { diagnosticOf, githubAnnotation, OUTPUT_FORMATS, OutputFormat } from "./diagnostics.js";
 import { build } from "./build.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
@@ -13,9 +14,10 @@ import { randomWalks, readTraceFile, replayTrace, witnessTraces, encodeTrace } f
 import { buildReport, functionalHtml, junitXml, reportHtml, summaryJson } from "./report.js";
 import { counterexampleTraces, describeCounterexample, functionalJson, functionalJunit, runFunctionalTests } from "./functional.js";
 import { buildOracle, InterpreterOracle, LeanOracle, Oracle, OracleError } from "./oracle.js";
-import { ProcessSut, Sut } from "./sut.js";
+import { ProcessSut, Sut, SutCapabilities } from "./sut.js";
 import { ADAPTER_LANGS, AdapterLang, generateAdapter, writeAdapter } from "./adaptergen.js";
 import { HttpSut, loadHttpConfig } from "./httpsut.js";
+import { COVERAGE_KINDS, exploreTargets, CoverageTracker, metricLines, parseCoverageMins } from "./coverage.js";
 import type { Ir } from "./lean.js";
 
 // Exit codes (docs/plan/09-generic-gate.md).
@@ -40,20 +42,21 @@ function usage(code = USAGE): never {
   gatekeeper init     [dir]                       write a starter spec to <dir>/gatekeeper/ticket.yaml
   gatekeeper doctor                               check that Node, elan and Lean are installed
   gatekeeper --version
-  gatekeeper validate <spec.yaml>
-  gatekeeper check    <spec.yaml> [--depth N]
+  gatekeeper validate <spec.yaml> [--format text|json|github]
+  gatekeeper check    <spec.yaml> [--depth N] [--coverage]
   gatekeeper traces   <spec.yaml> --out <dir> [--seed N] [--count N] [--length N]
   gatekeeper replay   <spec.yaml> --traces <dir>
-  gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--junit out.xml] [--json out.json]
+  gatekeeper report   <spec.yaml> --traces <dir> [--min-coverage 0..1] [--min-coverage-<kind> 0..1] [--junit out.xml] [--json out.json]
                       [--html out.html]
   gatekeeper adapter  <spec.yaml> --lang node|python|go --out <dir> [--name <Pascal>]
   gatekeeper test     <spec.yaml> (--sut "<command>" | --http <config.yaml>) [--lean lean | --oracle <exe> | --oracle interpreter]
-                      [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1]
+                      [--traces <dir>] [--seed N] [--count N] [--length N] [--no-witnesses] [--min-coverage 0..1] [--min-coverage-<kind> 0..1]
                       [--no-shrink] [--shrink-budget N] [--max-failures N] [--timeout ms]
+                      [--observe <field,...>] [--reset initial|any]
                       [--junit out.xml] [--json out.json] [--html out.html] [--save-counterexamples <dir>] [--verbose]
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
-  gatekeeper lean     <ir.json> --out lean --native native
+  gatekeeper lean     <ir.json> --out lean --native native [--no-prove] [--verbose] [--profile] [--json out.json]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(code);
 }
@@ -152,8 +155,31 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
     console.error("--min-coverage must be between 0 and 1");
     return USAGE;
   }
+  const mins = parseCoverageMins(rest);
+  if (typeof mins === "string") {
+    console.error(mins);
+    return USAGE;
+  }
   const timeout = intFlag(rest, "--timeout", 10_000);
   const verbose = rest.includes("--verbose");
+  // Partial observation and reset-by-events (opt-in; for --http they override the config's observe and reset.to).
+  const caps: SutCapabilities = {};
+  const observeFlag = flag(rest, "--observe");
+  if (rest.includes("--observe")) {
+    if (!observeFlag || observeFlag.startsWith("--")) {
+      console.error("--observe needs a comma-separated list of field names");
+      return USAGE;
+    }
+    caps.observe = observeFlag.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  }
+  const resetFlag = flag(rest, "--reset");
+  if (rest.includes("--reset")) {
+    if (resetFlag !== "initial" && resetFlag !== "any") {
+      console.error("--reset must be initial or any");
+      return USAGE;
+    }
+    caps.resetsTo = resetFlag;
+  }
 
   let oracle: Oracle;
   const oracleFlag = flag(rest, "--oracle");
@@ -198,15 +224,26 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
   let sut: Sut;
   if (httpConfig) {
     try {
-      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout);
+      sut = new HttpSut(spec, loadHttpConfig(spec, httpConfig), timeout, caps);
     } catch (e) {
       console.error(`invalid HTTP adapter config ${httpConfig}: ${(e as Error).message}`);
       oracle.close();
       return USAGE;
     }
   } else {
-    sut = new ProcessSut(spec, sutCmd!, timeout);
+    try {
+      sut = new ProcessSut(spec, sutCmd!, timeout, undefined, caps);
+    } catch (e) {
+      console.error(`--observe: ${(e as Error).message}`);
+      oracle.close();
+      return USAGE;
+    }
   }
+  if (sut.observe) {
+    const hidden = spec.fields.map((f) => f.name).filter((n) => !sut.observe!.includes(n));
+    console.log(`observing ${sut.observe.join(", ")}; not observed (tracked by the model only): ${hidden.join(", ") || "none"}`);
+  }
+  if (sut.resetsTo === "initial") console.log("the SUT resets only to the initial state; other start states are reached by events");
   let r;
   try {
     r = await runFunctionalTests(spec, oracle, sut, {
@@ -219,12 +256,13 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
       shrinkBudget: intFlag(rest, "--shrink-budget", 500),
       maxFailures: intFlag(rest, "--max-failures", 5),
       minCoverage,
+      coverageMins: mins,
       onCase: (o) => {
         if (o.status === "pass") {
-          if (verbose) console.log(`pass ${o.name} (${o.steps} steps)`);
+          if (verbose) console.log(`pass ${o.name} (${o.steps} steps${o.reachedBy ? `, start state reached by ${o.reachedBy} events` : ""})`);
           return;
         }
-        console.log(`${o.status === "trace-error" ? "TRACE ERROR" : "FAIL"} ${o.where ? `${o.where} ` : ""}${o.name}: ${o.failure!.message}`);
+        console.log(`${o.status === "trace-error" ? "TRACE ERROR" : o.status === "unreachable" ? "NOT RUN" : "FAIL"} ${o.where ? `${o.where} ` : ""}${o.name}: ${o.failure!.message}`);
         if (o.counterexample) for (const l of describeCounterexample(spec, o.counterexample)) console.log(`  ${l}`);
       },
     });
@@ -254,12 +292,18 @@ async function runTest(spec: Spec, rest: string[]): Promise<number> {
 
   console.log(
     `${spec.name}: ${r.passed}/${r.cases.length} cases pass against the ${r.oracle === "lean" ? "Lean" : "interpreter"} oracle` +
-      `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}; ` +
+      `${r.failed ? `, ${r.failed} fail` : ""}${r.traceErrors ? `, ${r.traceErrors} trace errors` : ""}` +
+      `${r.unreachable ? `, ${r.unreachable} not run (start state unreachable from the initial state)` : ""}; ` +
       `transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
   );
+  for (const l of metricLines(r.metrics)) console.log(l);
   if (r.failed > 0 || r.traceErrors > 0) return DIVERGES;
   if (!r.coverageOk) {
     console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);
+    return COVERAGE_LOW;
+  }
+  if (!r.metricsOk) {
+    console.log(`coverage below the required minimum for: ${r.metrics.filter((m) => !m.ok).map((m) => m.kind).join(", ")}`);
     return COVERAGE_LOW;
   }
   return OK;
@@ -297,12 +341,30 @@ function main(argv: string[]): number | Promise<number> {
 
   const [cmd, specPath, ...rest] = argv;
   if (!cmd || !specPath) usage();
+  let format: OutputFormat = "text";
+  if (cmd === "validate") {
+    const f = flag(rest, "--format", "text") as OutputFormat;
+    if (!OUTPUT_FORMATS.includes(f)) {
+      console.error(`--format must be one of ${OUTPUT_FORMATS.join(", ")}`);
+      return USAGE;
+    }
+    format = f;
+  }
   let spec: Spec;
   try {
     spec = loadSpec(specPath);
   } catch (e) {
     if (e instanceof SpecError) {
-      console.error(`invalid: ${e.message}`);
+      const d = diagnosticOf(e);
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: false, diagnostics: [d] }, null, 2));
+      } else if (format === "github") {
+        console.log(githubAnnotation(d));
+      } else {
+        console.error(`invalid: ${e.message}`);
+        // On GitHub Actions the error also becomes an inline annotation on the spec file.
+        if (process.env.GITHUB_ACTIONS === "true") console.log(githubAnnotation(d));
+      }
       return SPEC_INVALID;
     }
     throw e;
@@ -310,6 +372,10 @@ function main(argv: string[]): number | Promise<number> {
 
   switch (cmd) {
     case "validate": {
+      if (format === "json") {
+        console.log(JSON.stringify({ ok: true, spec: spec.name, diagnostics: [], notes: spec.notes }, null, 2));
+        return OK;
+      }
       console.log(
         `ok: ${spec.name} (${spec.fields.length} fields, ${spec.events.length} events, ${spec.transitions.length} transitions, ${spec.invariants.length} invariants)`,
       );
@@ -344,8 +410,19 @@ function main(argv: string[]): number | Promise<number> {
       return OK;
     }
 
-    case "check":
-      return runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
+    case "check": {
+      const code = runCheck(spec, flag(rest, "--depth") === undefined ? undefined : intFlag(rest, "--depth", 0));
+      if (code === OK && rest.includes("--coverage")) {
+        // What a test suite can reach: targets the bounded exploration cannot hit are dead branches or unreachable values.
+        const reach = new Set(exploreTargets(spec).paths.keys());
+        for (const kind of COVERAGE_KINDS) {
+          const t = new CoverageTracker(spec).targets.filter((x) => x.kind === kind);
+          const miss = t.filter((x) => !reach.has(x.id));
+          console.log(`${kind}: ${t.length - miss.length}/${t.length} targets reachable${miss.length ? `; unreachable: ${miss.map((x) => x.text).join("; ")}` : ""}`);
+        }
+      }
+      return code;
+    }
 
     case "traces": {
       const out = flag(rest, "--out");
@@ -394,7 +471,12 @@ function main(argv: string[]): number | Promise<number> {
         console.error("--min-coverage must be between 0 and 1");
         return USAGE;
       }
-      const r = buildReport(spec, dir, minCoverage);
+      const mins = parseCoverageMins(rest);
+      if (typeof mins === "string") {
+        console.error(mins);
+        return USAGE;
+      }
+      const r = buildReport(spec, dir, minCoverage, mins);
       const junit = flag(rest, "--junit");
       const json = flag(rest, "--json");
       // Reports go to paths the CI job names; create their folders so a fresh checkout works.
@@ -411,11 +493,16 @@ function main(argv: string[]): number | Promise<number> {
       console.log(
         `${spec.name}: ${r.passed}/${r.traces} traces match, transition coverage ${(r.coverage * 100).toFixed(1)}% (${r.transitionsCovered}/${r.transitionsTotal})`,
       );
+      for (const l of metricLines(r.metrics)) console.log(l);
       for (const o of r.outcomes.filter((x) => x.failure))
         console.log(`FAIL ${o.file}:${o.line} ${o.name}: ${o.failure}`);
       if (r.failed > 0) return DIVERGES;
       if (!r.coverageOk) {
         console.log(`coverage below the required ${(minCoverage * 100).toFixed(1)}%; uncovered: ${r.uncovered.map((u) => `${u.index}:${u.event}`).join(", ")}`);
+        return COVERAGE_LOW;
+      }
+      if (!r.metricsOk) {
+        console.log(`coverage below the required minimum for: ${r.metrics.filter((m) => !m.ok).map((m) => m.kind).join(", ")}`);
         return COVERAGE_LOW;
       }
       return OK;

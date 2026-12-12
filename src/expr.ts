@@ -40,11 +40,13 @@ export type Expr =
   | { k: "cond"; c: Expr; a: Expr; b: Expr; type: ExprType }
   | { k: "in"; e: Expr; items: Expr[]; type: "bool" };
 
-// rule is a rule id from the spec contract: expr-syntax, expr-types or no-unknown-names.
+// rule is a rule id from the spec contract: expr-syntax, expr-types or no-unknown-names. pos, when
+// known, is the 0-based offset in the expression source where the problem is.
 export class ExprError extends Error {
   constructor(
     public rule: string,
     message: string,
+    public pos?: number,
   ) {
     super(message);
     this.name = "ExprError";
@@ -69,7 +71,7 @@ function tokenize(src: string): Tok[] {
     if (/^\s*$/.test(src.slice(pos))) break;
     TOKEN.lastIndex = pos;
     const m = TOKEN.exec(src);
-    if (!m) throw new ExprError("expr-syntax", `unexpected character at ${pos} in "${src}"`);
+    if (!m) throw new ExprError("expr-syntax", `unexpected character at ${pos} in "${src}"`, pos);
     if (m[1] !== undefined) out.push({ t: "int", v: m[1], pos });
     else if (m[2] !== undefined) out.push({ t: "id", v: m[2], pos });
     else out.push({ t: "op", v: m[3], pos });
@@ -86,7 +88,7 @@ export function parseExpr(src: string): RawExpr {
   const isOp = (v: string): boolean => peek().t === "op" && peek().v === v;
   const isKw = (v: string): boolean => peek().t === "id" && peek().v === v;
   const eat = (v: string): void => {
-    if (!isOp(v)) throw new ExprError("expr-syntax", `expected "${v}" at ${peek().pos} in "${src}"`);
+    if (!isOp(v)) throw new ExprError("expr-syntax", `expected "${v}" at ${peek().pos} in "${src}"`, peek().pos);
     i++;
   };
 
@@ -157,11 +159,11 @@ export function parseExpr(src: string): RawExpr {
       eat(")");
       return e;
     }
-    throw new ExprError("expr-syntax", `unexpected token "${t.v}" at ${t.pos} in "${src}"`);
+    throw new ExprError("expr-syntax", `unexpected token "${t.v}" at ${t.pos} in "${src}"`, t.pos);
   }
 
   const result = cond();
-  if (peek().t !== "eof") throw new ExprError("expr-syntax", `trailing input at ${peek().pos} in "${src}"`);
+  if (peek().t !== "eof") throw new ExprError("expr-syntax", `trailing input at ${peek().pos} in "${src}"`, peek().pos);
   return result;
 }
 

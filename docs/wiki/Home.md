@@ -28,6 +28,7 @@ spec.yaml ──▶ proved in Lean ──▶ the oracle ──judges──▶ yo
 | understand a failure | [[Reading Results|Reading-Results]] |
 | run it on every pull request | [[CI Integration|CI-Integration]] |
 | look up a command or flag | [[Command Reference|Command-Reference]] |
+| know what stays stable across upgrades | [[Compatibility]] |
 | fix a problem | [[FAQ and Troubleshooting|FAQ-and-Troubleshooting]] |
 
 ## In one minute

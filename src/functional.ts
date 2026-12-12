@@ -6,7 +6,9 @@
 //      against the reference interpreter. A disagreement aborts the run: the gate never judges code with an
 //      oracle it cannot trust.
 //   3. Execution: each case is replayed through the system under test over the line protocol (src/sut.ts);
-//      `applied` and the full resulting state are compared after every step.
+//      `applied` and the resulting state are compared after every step. A SUT that exposes only some fields
+//      (`observe`) is compared on those; the oracle still tracks every field. A SUT that can only reset to the
+//      initial state reaches other start states by replaying a shortest event path from it.
 //   4. Shrinking: a failing case is reduced (fewer steps, then simpler parameters) to a minimal counterexample,
 //      every candidate re-judged by the oracle, so the counterexample is always a correct test.
 //   5. Coverage: which spec transitions the executed cases exercise.
@@ -14,11 +16,12 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SpecError } from "./errors.js";
 import type { Value } from "./expr.js";
-import { Params, State, step as interpret } from "./interpreter.js";
+import { initialState, Params, State, step as interpret } from "./interpreter.js";
 import { Oracle, OracleError } from "./oracle.js";
 import type { ScalarType, Spec } from "./spec.js";
 import { Sut, SutError } from "./sut.js";
-import { encodeTrace, randomWalks, readTraceFile, Trace, TraceStep, witnessTraces } from "./traces.js";
+import { CoverageMins, CoverageTracker, coverageMetrics, exploreTargets, Metric, metricsJson, metricsJunit } from "./coverage.js";
+import { encodeTrace, randomWalks, reachability, Reachability, readTraceFile, Trace, TraceStep, witnessTraces } from "./traces.js";
 
 export interface TestInput {
   event: string;
@@ -58,6 +61,8 @@ export interface Counterexample {
   failure: Failure;
   originalSteps: number;
   attempts: number;
+  // Fields the SUT does not expose: in the steps they are the model's values, never compared.
+  unobserved?: string[];
 }
 
 export interface CaseOutcome {
@@ -66,9 +71,14 @@ export interface CaseOutcome {
   where?: string;
   steps: number;
   transitions: number[];
-  status: "pass" | "fail" | "trace-error";
+  // "unreachable": the SUT can only reset to the initial state and the case's start state is not reached
+  // from it within the spec's bounds, so the case was not run (reported, never silently dropped).
+  status: "pass" | "fail" | "trace-error" | "unreachable";
   failure?: Failure;
   counterexample?: Counterexample;
+  // The run replayed this many events from the initial state to reach the case's start state (steps
+  // 0..reachedBy-1 in messages); 0 or absent when the SUT was reset to the start state directly.
+  reachedBy?: number;
 }
 
 export interface FunctionalOptions {
@@ -80,6 +90,8 @@ export interface FunctionalOptions {
   shrink: boolean;
   shrinkBudget: number;
   minCoverage: number;
+  // Minimums for the other coverage measures (src/coverage.ts); unset kinds are reported, not gated.
+  coverageMins?: CoverageMins;
   // Stop executing new cases after this many failures (each is still shrunk). 0 = never stop.
   maxFailures: number;
   onCase?: (o: CaseOutcome) => void;
@@ -92,12 +104,19 @@ export interface FunctionalResult {
   passed: number;
   failed: number;
   traceErrors: number;
+  unreachable: number;
+  // The fields compared against the oracle, and those tracked by the oracle only.
+  observed: string[];
+  unobserved: string[];
+  resetsTo: "any" | "initial";
   transitionsTotal: number;
   transitionsCovered: number;
   uncovered: { index: number; event: string }[];
   coverage: number;
   minCoverage: number;
   coverageOk: boolean;
+  metrics: Metric[];
+  metricsOk: boolean;
 }
 
 // ---- formatting ----------------------------------------------------------------------------------
@@ -108,6 +127,11 @@ export function showValue(v: Value): string {
 
 export function showState(spec: Spec, s: State): string {
   return `{${spec.fields.map((f) => `${f.name}: ${showValue(s[f.name])}`).join(", ")}}`;
+}
+
+// A state as the SUT reported it: fields it does not expose are shown as "?".
+export function showObserved(spec: Spec, s: State, observed?: string[]): string {
+  return `{${spec.fields.map((f) => `${f.name}: ${observed && !observed.includes(f.name) ? "?" : showValue(s[f.name])}`).join(", ")}}`;
 }
 
 export function showCall(event: string, params: Params): string {
@@ -151,6 +175,43 @@ export function generateCases(spec: Spec, opts: Pick<FunctionalOptions, "seed" |
   return { cases, traceErrors };
 }
 
+// Extra witness cases for coverage targets (guard branches and edges, rejections, invariant edges, boundary values)
+// that the cases generated so far leave uncovered and that the bounded exploration can reach. Planned with the
+// reference interpreter, which the oracle is cross-checked against; each case is only inputs, like any other.
+export function targetCases(spec: Spec, planned: TestCase[], paths: Map<number, TraceStep[]>): TestCase[] {
+  const tracker = new CoverageTracker(spec);
+  for (const c of planned) {
+    let state = c.init;
+    tracker.observeState(state);
+    for (const i of c.inputs) {
+      tracker.observeStep(state, i.event, i.params);
+      try {
+        state = interpret(spec, state, i.event, i.params).next;
+      } catch (e) {
+        if (e instanceof SpecError) break;
+        throw e;
+      }
+      tracker.observeState(state);
+    }
+  }
+  const out: TestCase[] = [];
+  const start = initialState(spec);
+  for (const t of tracker.targets) {
+    const steps = paths.get(t.id);
+    if (!steps || tracker.hit.has(t.id)) continue;
+    // Replaying the path marks everything else it reaches, so later targets it covers add no case.
+    let state = start;
+    tracker.observeState(state);
+    for (const s of steps) {
+      tracker.observeStep(state, s.event, s.params);
+      state = s.expect.state;
+      tracker.observeState(state);
+    }
+    out.push({ name: `cover-${String(out.length).padStart(3, "0")}-${t.kind}`, source: "witness", init: start, inputs: steps.map((s) => ({ event: s.event, params: s.params })) });
+  }
+  return out;
+}
+
 // ---- oracle ----------------------------------------------------------------------------------------
 
 const sameState = (spec: Spec, a: State, b: State): boolean => spec.fields.every((f) => a[f.name] === b[f.name]);
@@ -189,21 +250,26 @@ export async function deriveExpected(spec: Spec, oracle: Oracle, init: State, in
 
 // ---- execution -------------------------------------------------------------------------------------
 
-function diffFields(spec: Spec, want: State, got: State): string[] {
-  return spec.fields.filter((f) => want[f.name] !== got[f.name]).map((f) => f.name);
+function diffFields(spec: Spec, want: State, got: State, observed?: string[]): string[] {
+  return spec.fields.filter((f) => (!observed || observed.includes(f.name)) && want[f.name] !== got[f.name]).map((f) => f.name);
 }
 
 // Replays expected steps through the SUT. Returns the first divergence, or undefined when every step matches.
-export async function runOnSut(spec: Spec, sut: Sut, init: State, expected: TraceStep[]): Promise<Failure | undefined> {
+// Only the fields the SUT observes are compared. `reachedBy` steps at the start replay the path from the
+// initial state to the case's start state (named so in messages).
+export async function runOnSut(spec: Spec, sut: Sut, init: State, expected: TraceStep[], reachedBy = 0): Promise<Failure | undefined> {
+  if (sut.resetsTo === "initial" && !sameState(spec, init, initialState(spec))) {
+    throw new Error(`internal: ${showState(spec, init)} is not the initial state, and the SUT can only reset to it`);
+  }
   try {
     await sut.reset(init);
   } catch (e) {
-    if (e instanceof SutError) return { step: -1, message: `reset to ${showState(spec, init)}: ${e.message}` };
+    if (e instanceof SutError) return { step: -1, message: `reset to ${sut.resetsTo === "initial" ? "the initial state " : ""}${showState(spec, init)}: ${e.message}` };
     throw e;
   }
   for (let i = 0; i < expected.length; i++) {
     const s = expected[i];
-    const call = showCall(s.event, s.params);
+    const call = showCall(s.event, s.params) + (i < reachedBy ? " (on the path to the start state)" : "");
     let got;
     try {
       got = await sut.step(s.event, s.params);
@@ -211,7 +277,7 @@ export async function runOnSut(spec: Spec, sut: Sut, init: State, expected: Trac
       if (e instanceof SutError) return { step: i, event: s.event, params: s.params, expected: s.expect, message: `step ${i} ${call}: ${e.message}` };
       throw e;
     }
-    const fields = diffFields(spec, s.expect.state, got.state);
+    const fields = diffFields(spec, s.expect.state, got.state, sut.observe);
     if (got.applied !== s.expect.applied || fields.length > 0) {
       const what = [
         ...(got.applied !== s.expect.applied ? [`applied is ${got.applied}, expected ${s.expect.applied}`] : []),
@@ -313,7 +379,8 @@ export async function shrink(
   }
 
   const exp = await deriveExpected(spec, oracle, init, best);
-  return { init, steps: exp.steps, failure: bestFailure, originalSteps: inputs.length, attempts };
+  const unobserved = sut.observe && spec.fields.map((f) => f.name).filter((n) => !sut.observe!.includes(n));
+  return { init, steps: exp.steps, failure: bestFailure, originalSteps: inputs.length, attempts, ...(unobserved ? { unobserved } : {}) };
 }
 
 // ---- the run ---------------------------------------------------------------------------------------
@@ -326,7 +393,12 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
   const outcomes: CaseOutcome[] = [...traceErrors];
   traceErrors.forEach((o) => opts.onCase?.(o));
   const covered = new Set<number>();
+  const tracker = new CoverageTracker(spec);
+  const exploration = exploreTargets(spec);
+  if (opts.witnesses) cases.push(...targetCases(spec, cases, exploration.paths));
   let failures = 0;
+  const init0 = initialState(spec);
+  let reach: Reachability | undefined;
 
   for (const c of cases) {
     if (opts.maxFailures > 0 && failures >= opts.maxFailures) break;
@@ -345,12 +417,43 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
         },
       };
     } else {
-      exp.transitions.forEach((t) => covered.add(t));
-      const failure = await runOnSut(spec, sut, c.init, exp.steps);
-      outcome = { name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: failure ? "fail" : "pass", failure };
-      if (failure) {
-        failures++;
-        if (opts.shrink) outcome.counterexample = await shrink(spec, oracle, sut, c.init, c.inputs, failure, opts.shrinkBudget);
+      // A SUT that resets only to the initial state reaches the case's start state by a shortest event path.
+      let init = c.init;
+      let inputs = c.inputs;
+      let run = exp;
+      let path: TraceStep[] | undefined = [];
+      if (sut.resetsTo === "initial" && !sameState(spec, c.init, init0)) {
+        reach ??= reachability(spec);
+        path = reach.pathTo(c.init);
+        if (path) {
+          init = init0;
+          inputs = [...inputsOf({ trace: c.name, init: init0, steps: path }), ...c.inputs];
+          run = await deriveExpected(spec, oracle, init, inputs);
+        }
+      }
+      if (!path) {
+        outcome = {
+          name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: exp.transitions, status: "unreachable",
+          failure: {
+            step: -1,
+            message:
+              `not run: the SUT can only reset to the initial state, and the start state ${showState(spec, c.init)} is not reachable from it ` +
+              `within depth ${reach!.depth}${reach!.truncated ? ` (exploration stopped at ${reach!.states} states)` : ""}`,
+          },
+        };
+      } else {
+        run.transitions.forEach((t) => covered.add(t));
+        const reachedBy = path.length;
+        const failure = await runOnSut(spec, sut, init, run.steps, reachedBy);
+        tracker.observeTrace(init, run.steps, failure ? failure.step : run.steps.length);
+        outcome = {
+          name: c.name, source: c.source, where: c.where, steps: c.inputs.length, transitions: run.transitions, status: failure ? "fail" : "pass", failure,
+          ...(reachedBy > 0 ? { reachedBy } : {}),
+        };
+        if (failure) {
+          failures++;
+          if (opts.shrink) outcome.counterexample = await shrink(spec, oracle, sut, init, inputs, failure, opts.shrinkBudget);
+        }
       }
     }
     outcomes.push(outcome);
@@ -359,6 +462,8 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
 
   const total = spec.transitions.length;
   const coverage = total === 0 ? 1 : covered.size / total;
+  const metrics = coverageMetrics(tracker, new Set(exploration.paths.keys()), opts.coverageMins ?? {});
+  const names = spec.fields.map((f) => f.name);
   return {
     spec: spec.name,
     oracle: oracle.name,
@@ -366,12 +471,18 @@ export async function runFunctionalTests(spec: Spec, oracle: Oracle, sut: Sut, o
     passed: outcomes.filter((o) => o.status === "pass").length,
     failed: outcomes.filter((o) => o.status === "fail").length,
     traceErrors: outcomes.filter((o) => o.status === "trace-error").length,
+    unreachable: outcomes.filter((o) => o.status === "unreachable").length,
+    observed: sut.observe ? names.filter((n) => sut.observe!.includes(n)) : names,
+    unobserved: sut.observe ? names.filter((n) => !sut.observe!.includes(n)) : [],
+    resetsTo: sut.resetsTo ?? "any",
     transitionsTotal: total,
     transitionsCovered: covered.size,
     uncovered: spec.transitions.filter((t) => !covered.has(t.index)).map((t) => ({ index: t.index, event: t.event })),
     coverage,
     minCoverage: opts.minCoverage,
     coverageOk: coverage + 1e-12 >= opts.minCoverage,
+    metrics,
+    metricsOk: metrics.every((m) => m.ok),
   };
 }
 
@@ -387,7 +498,9 @@ export function describeCounterexample(spec: Spec, cx: Counterexample): string[]
     const mark = i === cx.failure.step ? "  <-- diverges" : "";
     lines.push(`  ${i}. ${showCall(s.event, s.params)} -> applied=${s.expect.applied} ${showState(spec, s.expect.state)}${mark}`);
   });
-  if (cx.failure.actual) lines.push(`  SUT gave applied=${cx.failure.actual.applied} ${showState(spec, cx.failure.actual.state)}`);
+  const observed = cx.unobserved && spec.fields.map((f) => f.name).filter((n) => !cx.unobserved!.includes(n));
+  if (cx.failure.actual) lines.push(`  SUT gave applied=${cx.failure.actual.applied} ${showObserved(spec, cx.failure.actual.state, observed)}`);
+  if (cx.unobserved?.length) lines.push(`  not observed (model values only, never compared): ${cx.unobserved.join(", ")}`);
   lines.push(`  ${cx.failure.message}`);
   return lines;
 }
@@ -397,6 +510,7 @@ export function functionalJunit(spec: Spec, r: FunctionalResult): string {
   const cases = r.cases.map((o) => {
     const name = xmlEscape(o.where ? `${o.where} ${o.name}` : o.name);
     if (!o.failure) return `    <testcase classname="${cls}" name="${name}"/>`;
+    if (o.status === "unreachable") return `    <testcase classname="${cls}" name="${name}"><skipped message="${xmlEscape(o.failure.message)}"/></testcase>`;
     const body = o.counterexample ? describeCounterexample(spec, o.counterexample).join("\n") : o.failure.message;
     const kind = o.status === "trace-error" ? "trace-error" : "divergence";
     return `    <testcase classname="${cls}" name="${name}"><failure type="${kind}" message="${xmlEscape(o.failure.message)}">${xmlEscape(body)}</failure></testcase>`;
@@ -407,11 +521,17 @@ export function functionalJunit(spec: Spec, r: FunctionalResult): string {
       ? `    <testcase classname="${cls}" name="transition-coverage"/>`
       : `    <testcase classname="${cls}" name="transition-coverage"><failure message="${xmlEscape(covMsg)}"/></testcase>`,
   );
-  const failures = r.failed + r.traceErrors + (r.coverageOk ? 0 : 1);
+  cases.push(...metricsJunit(r.metrics, cls));
+  const failures = r.failed + r.traceErrors + (r.coverageOk ? 0 : 1) + r.metrics.filter((x) => !x.ok).length;
+  const props = [
+    `<property name="oracle" value="${xmlEscape(r.oracle)}"/>`,
+    ...(r.unobserved.length ? [`<property name="unobserved" value="${xmlEscape(r.unobserved.join(","))}"/>`] : []),
+    ...(r.resetsTo === "initial" ? [`<property name="resetsTo" value="initial"/>`] : []),
+  ];
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<testsuite name="${cls}" tests="${r.cases.length + 1}" failures="${failures}">`,
-    `  <properties><property name="oracle" value="${xmlEscape(r.oracle)}"/></properties>`,
+    `<testsuite name="${cls}" tests="${r.cases.length + 1 + r.metrics.length}" failures="${failures}"${r.unreachable ? ` skipped="${r.unreachable}"` : ""}>`,
+    `  <properties>${props.join("")}</properties>`,
     ...cases,
     `</testsuite>`,
     "",
@@ -429,7 +549,12 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
         passed: r.passed,
         failed: r.failed,
         traceErrors: r.traceErrors,
+        unreachable: r.unreachable,
+        observed: r.observed,
+        unobserved: r.unobserved,
+        resetsTo: r.resetsTo,
         transitions: { total: r.transitionsTotal, covered: r.transitionsCovered, uncovered: r.uncovered },
+        coverageMeasures: metricsJson(r.metrics),
         coverage: Number(r.coverage.toFixed(6)),
         minCoverage: r.minCoverage,
         coverageOk: r.coverageOk,
@@ -441,6 +566,7 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
             where: o.where,
             status: o.status,
             message: o.failure!.message,
+            reachedBy: o.reachedBy,
             counterexample: o.counterexample && {
               init: enc(o.counterexample.init),
               steps: o.counterexample.steps.map((s) => ({
@@ -450,6 +576,7 @@ export function functionalJson(spec: Spec, r: FunctionalResult): string {
               })),
               divergesAt: o.counterexample.failure.step,
               message: o.counterexample.failure.message,
+              unobserved: o.counterexample.unobserved,
             },
           })),
       },
