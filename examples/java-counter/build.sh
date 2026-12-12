@@ -3,14 +3,15 @@
 # conformance test through the JUnit Platform launcher, then run the negative fixture, which must fail.
 #
 # Environment:
-#   M2_REPO  Maven repository holding the Jackson and JUnit jars named by the poms
+#   GATEKEEPER_M2  Maven repository holding the Jackson and JUnit jars named by the poms
+#            (Not M2_REPO: some CI images preset that to a directory Maven does not use.)
 #            (default: $HOME/.m2/repository). CI fills it by running `mvn install` on adapters/java first.
 #   JDK 21 java and javac on PATH.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-m2="${M2_REPO:-$HOME/.m2/repository}"
+m2="${GATEKEEPER_M2:-$HOME/.m2/repository}"
 
 # Windows (Git Bash): java and javac are native programs, so they need C:/... paths and ';' between classpath entries.
 sep=:
@@ -50,7 +51,7 @@ junit="$junit${sep}$m2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1
 # Fail early and name the jar, instead of letting javac report a missing package.
 IFS="$sep" read -r -a jars <<< "$jackson$sep$junit"
 for j in "${jars[@]}"; do
-  [ -f "$j" ] || { echo "missing jar: $j (M2_REPO=$m2, sep=$sep)" >&2; ls "$m2/com/fasterxml/jackson/core/jackson-databind" >&2 || true; exit 1; }
+  [ -f "$j" ] || { echo "missing jar: $j (maven repository=$m2, sep=$sep)" >&2; ls "$m2/com/fasterxml/jackson/core/jackson-databind" >&2 || true; exit 1; }
 done
 
 rm -rf "$target"
