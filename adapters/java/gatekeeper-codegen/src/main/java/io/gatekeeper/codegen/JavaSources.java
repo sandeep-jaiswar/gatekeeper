@@ -94,8 +94,10 @@ final class JavaSources {
     }
 
     private static final String BRIDGE_IMPORTS = """
+            import java.io.BufferedReader;
             import java.io.IOException;
             import java.io.InputStream;
+            import java.io.InputStreamReader;
             import java.io.UncheckedIOException;
             import java.nio.charset.StandardCharsets;
             import java.net.JarURLConnection;
@@ -112,8 +114,10 @@ final class JavaSources {
             import java.security.NoSuchAlgorithmException;
             import java.util.ArrayList;
             import java.util.Comparator;
+            import java.util.HashMap;
             import java.util.HexFormat;
             import java.util.List;
+            import java.util.Map;
             import java.util.jar.JarEntry;
             import java.util.Locale;
             import java.util.regex.Pattern;
@@ -289,6 +293,7 @@ final class JavaSources {
                     static final long ABI_VERSION = {{abi}};
                     static final int STATE_SLOTS = {{slots}};
                     private static final String LIBRARY = {{library}};
+                    private static final String MANIFEST = "SHA256SUMS";
                     private static final long[][] PARAM_MIN = { {{mins}} };
                     private static final long[][] PARAM_MAX = { {{maxs}} };
                     private static volatile boolean loaded;
@@ -367,16 +372,17 @@ final class JavaSources {
                      * loads them in order: the runtime first, since the JNI library links against it. A changed runtime,
                      * even one with the same size, gets a new directory, so a stale entry is never reused. A directory
                      * becomes visible only by one atomic move from a private temporary directory, so two JVMs starting
-                     * together never see a partial copy. A per-library lock file is held shared from before the
-                     * completeness check until the last System.load, so cleanup in another JVM never deletes an entry
-                     * that is being loaded.
+                     * together never see a partial copy. Each copied file is checked against its digest before the move.
+                     * A per-library lock file is held shared from before the completeness check until the last
+                     * System.load, so cleanup in another JVM never deletes an entry that is being loaded.
                      */
                     private static void loadBundled(String dir, String file) {
                         ClassLoader cl = {{bridge}}.class.getClassLoader();
                         List<String> names = new ArrayList<>(List.of(runtimeLibraries()));
                         names.add(file);
+                        Map<String, String> digests = digests(cl, dir, names);
                         Path base = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native");
-                        Path root = base.resolve(LIBRARY + "-" + fingerprint(cl, dir, names));
+                        Path root = base.resolve(LIBRARY + "-" + fingerprint(names, digests));
                         Path lock = base.resolve(LIBRARY + ".lock");
                         try {
                             Files.createDirectories(base);
@@ -384,7 +390,7 @@ final class JavaSources {
                                     StandardOpenOption.WRITE)) {
                                 tidy(ch, base, root);
                                 try (FileLock held = sharedLock(ch)) {
-                                    if (!complete(root, cl, dir, names)) populate(base, root, cl, dir, names);
+                                    if (!complete(root, cl, dir, names)) populate(base, root, cl, dir, names, digests);
                                     for (String n : names) System.load(root.resolve(n).toAbsolutePath().toString());
                                 }
                             }
@@ -426,12 +432,18 @@ final class JavaSources {
                         }
                     }
 
-                    private static void populate(Path base, Path root, ClassLoader cl, String dir, List<String> names)
-                            throws IOException {
+                    private static void populate(Path base, Path root, ClassLoader cl, String dir, List<String> names,
+                            Map<String, String> digests) throws IOException {
                         Files.createDirectories(base);
                         Path tmp = Files.createTempDirectory(base, root.getFileName() + ".tmp-");
                         try {
-                            for (String n : names) copyBundled(cl, dir + n, tmp.resolve(n));
+                            for (String n : names) {
+                                copyBundled(cl, dir + n, tmp.resolve(n));
+                                if (!sha256(Files.newInputStream(tmp.resolve(n))).equals(digests.get(n))) {
+                                    throw new IllegalStateException("bundled " + n + " does not match its digest in " + dir
+                                            + MANIFEST + "; rebuild the jar");
+                                }
+                            }
                             // An incomplete root can only come from outside damage: moves are atomic. Remove it first.
                             if (Files.exists(root) && !complete(root, cl, dir, names)) deleteTree(root);
                             try {
@@ -456,12 +468,38 @@ final class JavaSources {
                         return true;
                     }
 
-                    /** SHA-256 over each bundled file's name and content digest, as a 32-character hex string. */
-                    private static String fingerprint(ClassLoader cl, String dir, List<String> names) {
+                    /**
+                     * The SHA-256 of each bundled file, from the {@code SHA256SUMS} manifest that packaging writes. Without
+                     * a manifest, each file is read once and digested here. The result is the same either way, so a jar
+                     * with or without a manifest shares a cache entry.
+                     */
+                    private static Map<String, String> digests(ClassLoader cl, String dir, List<String> names) {
+                        Map<String, String> out = new HashMap<>();
+                        InputStream manifest = cl.getResourceAsStream(dir + MANIFEST);
+                        if (manifest == null) {
+                            for (String n : names) out.put(n, digestOf(cl, dir + n));
+                            return out;
+                        }
+                        try (BufferedReader r = new BufferedReader(new InputStreamReader(manifest, StandardCharsets.UTF_8))) {
+                            for (String line; (line = r.readLine()) != null; ) {
+                                int sep = line.indexOf("  ");
+                                if (sep > 0) out.put(line.substring(sep + 2), line.substring(0, sep).toLowerCase(Locale.ROOT));
+                            }
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot read " + dir + MANIFEST, e);
+                        }
+                        for (String n : names) {
+                            if (!out.containsKey(n)) throw new IllegalStateException(dir + MANIFEST + " does not list " + n);
+                        }
+                        return out;
+                    }
+
+                    /** SHA-256 over each bundled file's name and digest, as a 32-character hex string. */
+                    private static String fingerprint(List<String> names, Map<String, String> digests) {
                         try {
                             MessageDigest md = MessageDigest.getInstance("SHA-256");
                             for (String n : names) {
-                                md.update((n + ":" + digestOf(cl, dir + n) + "\\n").getBytes(StandardCharsets.UTF_8));
+                                md.update((n + ":" + digests.get(n) + "\\n").getBytes(StandardCharsets.UTF_8));
                             }
                             return HexFormat.of().formatHex(md.digest()).substring(0, 32);
                         } catch (NoSuchAlgorithmException e) {
@@ -472,12 +510,21 @@ final class JavaSources {
                     /** SHA-256 of a bundled resource's content, as hex. The whole resource is read. */
                     private static String digestOf(ClassLoader cl, String resource) {
                         try (InputStream in = openBundled(cl, resource)) {
+                            return sha256(in);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot read bundled " + resource, e);
+                        }
+                    }
+
+                    /** SHA-256 of a stream's bytes, as lowercase hex. Closes the stream. */
+                    private static String sha256(InputStream in) throws IOException {
+                        try (in) {
                             MessageDigest md = MessageDigest.getInstance("SHA-256");
                             byte[] buf = new byte[1 << 16];
                             for (int r; (r = in.read(buf)) >= 0; ) md.update(buf, 0, r);
                             return HexFormat.of().formatHex(md.digest());
-                        } catch (IOException | NoSuchAlgorithmException e) {
-                            throw new IllegalStateException("cannot digest bundled " + resource, e);
+                        } catch (NoSuchAlgorithmException e) {
+                            throw new IllegalStateException("SHA-256 is not available", e);
                         }
                     }
 

@@ -16,6 +16,11 @@ import java.util.List;
 public final class GatekeeperPlugin implements Plugin<Project> {
     static final String GENERATE_TASK = "gatekeeperGenerate";
     static final String VERIFY_TASK = "gatekeeperVerify";
+    static final String DIGESTS_TASK = "gatekeeperNativeDigests";
+    /** Only the shared libraries: the build folder also holds import libraries and .def files. */
+    static final String[] NATIVE_PATTERNS = {"libgk_*_jni.so", "libgk_*_jni.dylib", "gk_*_jni.dll",
+            "libleanshared*.so", "libleanshared*.dylib", "libleanshared*.dll",
+            "libInit_shared.dylib", "libInit_shared.dll"};
 
     @Override
     public void apply(Project project) {
@@ -64,15 +69,25 @@ public final class GatekeeperPlugin implements Plugin<Project> {
         });
         project.getTasks().named("check", t -> t.dependsOn(verify));
 
-        project.getTasks().named("processResources", ProcessResources.class, pr ->
-                pr.from(project.provider(() -> ext.getNativeDir().isPresent()
-                        ? List.of(ext.getNativeDir().get().getAsFile())
-                        : List.of()), spec -> {
-                    // Only the shared libraries: the build folder also holds import libraries and .def files.
-                    spec.include("libgk_*_jni.so", "libgk_*_jni.dylib", "gk_*_jni.dll",
-                            "libleanshared*.so", "libleanshared*.dylib", "libleanshared*.dll",
-                            "libInit_shared.dylib", "libInit_shared.dll");
-                    spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p));
-                }));
+        // The manifest records each native's SHA-256, so the loader need not hash the libraries at every start.
+        TaskProvider<NativeDigestsTask> digests = project.getTasks().register(DIGESTS_TASK, NativeDigestsTask.class, t -> {
+            t.setGroup("gatekeeper");
+            t.setDescription("Writes SHA256SUMS for the bundled natives.");
+            t.getNatives().from(project.provider(() -> ext.getNativeDir().isPresent()
+                    ? project.fileTree(ext.getNativeDir().get().getAsFile(), tree -> tree.include(NATIVE_PATTERNS))
+                    : project.files()));
+            t.getOutputDir().set(project.getLayout().getBuildDirectory().dir("gatekeeper/native-manifest"));
+        });
+
+        project.getTasks().named("processResources", ProcessResources.class, pr -> {
+            pr.from(project.provider(() -> ext.getNativeDir().isPresent()
+                    ? List.of(ext.getNativeDir().get().getAsFile())
+                    : List.of()), spec -> {
+                spec.include(NATIVE_PATTERNS);
+                spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p));
+            });
+            pr.from(digests.flatMap(NativeDigestsTask::getOutputDir),
+                    spec -> spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p)));
+        });
     }
 }
