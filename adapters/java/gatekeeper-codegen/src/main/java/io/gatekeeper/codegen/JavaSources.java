@@ -95,6 +95,7 @@ final class JavaSources {
 
     private static final String BRIDGE_IMPORTS = """
             import java.io.BufferedReader;
+            import java.io.FileNotFoundException;
             import java.io.IOException;
             import java.io.InputStream;
             import java.io.InputStreamReader;
@@ -380,7 +381,7 @@ final class JavaSources {
                         ClassLoader cl = {{bridge}}.class.getClassLoader();
                         List<String> names = new ArrayList<>(List.of(runtimeLibraries()));
                         names.add(file);
-                        Map<String, String> digests = digests(cl, dir, names);
+                        Map<String, String> digests = digests(cl, dir, file, names);
                         Path base = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native");
                         Path root = base.resolve(LIBRARY + "-" + fingerprint(names, digests));
                         Path lock = base.resolve(LIBRARY + ".lock");
@@ -473,17 +474,21 @@ final class JavaSources {
                      * a manifest, each file is read once and digested here. The result is the same either way, so a jar
                      * with or without a manifest shares a cache entry.
                      */
-                    private static Map<String, String> digests(ClassLoader cl, String dir, List<String> names) {
+                    private static Map<String, String> digests(ClassLoader cl, String dir, String file, List<String> names) {
                         Map<String, String> out = new HashMap<>();
-                        InputStream manifest = cl.getResourceAsStream(dir + MANIFEST);
-                        if (manifest == null) {
-                            for (String n : names) out.put(n, digestOf(cl, dir + n));
-                            return out;
-                        }
-                        try (BufferedReader r = new BufferedReader(new InputStreamReader(manifest, StandardCharsets.UTF_8))) {
-                            for (String line; (line = r.readLine()) != null; ) {
-                                int sep = line.indexOf("  ");
-                                if (sep > 0) out.put(line.substring(sep + 2), line.substring(0, sep).toLowerCase(Locale.ROOT));
+                        try (InputStream manifest = manifestOf(cl, dir, file)) {
+                            if (manifest == null) {
+                                for (String n : names) out.put(n, digestOf(cl, dir + n));
+                                return out;
+                            }
+                            try (BufferedReader r = new BufferedReader(new InputStreamReader(manifest, StandardCharsets.UTF_8))) {
+                                for (String line; (line = r.readLine()) != null; ) {
+                                    // Both sha256sum record forms: "hex  name" (text mode) and "hex *name" (binary mode).
+                                    int sep = line.indexOf(' ');
+                                    if (sep > 0 && sep + 2 <= line.length()) {
+                                        out.put(line.substring(sep + 2), line.substring(0, sep).toLowerCase(Locale.ROOT));
+                                    }
+                                }
                             }
                         } catch (IOException e) {
                             throw new UncheckedIOException("cannot read " + dir + MANIFEST, e);
@@ -492,6 +497,20 @@ final class JavaSources {
                             if (!out.containsKey(n)) throw new IllegalStateException(dir + MANIFEST + " does not list " + n);
                         }
                         return out;
+                    }
+
+                    /**
+                     * The manifest beside the selected JNI library, resolved from that library's own URL, so it always comes
+                     * from the same bundle. Null when that bundle has none.
+                     */
+                    private static InputStream manifestOf(ClassLoader cl, String dir, String file) throws IOException {
+                        URL library = cl.getResource(dir + file);
+                        if (library == null) return null;
+                        try {
+                            return new URL(library, MANIFEST).openStream();
+                        } catch (FileNotFoundException e) {
+                            return null;
+                        }
                     }
 
                     /** SHA-256 over each bundled file's name and digest, as a 32-character hex string. */

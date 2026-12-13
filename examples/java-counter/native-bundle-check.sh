@@ -171,6 +171,17 @@ mout="$(mrun "$mtmp" "$work/counter-manifest.jar")" || { echo "$mout"; fail "sta
 [ "$(ls -A "$mtmp/gatekeeper-native" | grep -v '\.lock$')" = "$(ls -A "$tmpdir/gatekeeper-native" | grep -v '\.lock$')" ] \
   || fail "a manifest and a computed digest must key the same cache entry"
 
+# sha256sum --binary writes "hex *name"; the loader must read that record form too.
+binstage="$work/binstage"
+mkdir -p "$binstage"
+cp -r "$work/stage/." "$binstage/"
+sed 's/  / */' "$manifest" > "$binstage/META-INF/native/$platform/SHA256SUMS"
+jar cf "$work/counter-binary.jar" -C "$binstage" .
+bintmp="$work/tmp-binary"
+mkdir -p "$bintmp"
+binout="$(mrun "$bintmp" "$work/counter-binary.jar")" || { echo "$binout"; fail "start with a binary-mode manifest failed"; }
+[ "$binout" = "$cold" ] || fail "start with a binary-mode manifest printed different results"
+
 sed '1s/^[0-9a-f]\{64\}/0000000000000000000000000000000000000000000000000000000000000000/' "$manifest" > "$work/wrong-digest.sums"
 badstage="$work/badstage"
 mkdir -p "$badstage"
