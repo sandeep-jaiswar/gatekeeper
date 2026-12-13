@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
@@ -97,5 +100,28 @@ class GatekeeperPluginTest {
         assertEquals("win-x64", Platforms.of("Windows 11", "amd64"));
         assertEquals("osx-arm64", Platforms.of("Mac OS X", "aarch64"));
         assertEquals("linux-x64", Platforms.of("Linux", "amd64"));
+    }
+
+    private static String sha256Of(String text) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void processResourcesBundlesTheDigestsOfTheNatives() throws Exception {
+        Path natives = project.resolve("natives");
+        Files.createDirectories(natives);
+        Files.writeString(natives.resolve("libgk_counter_jni.so"), "jni bytes");
+        Files.writeString(natives.resolve("libleanshared.so"), "runtime bytes");
+        Files.writeString(natives.resolve("libgk_counter_jni.lib"), "import library, not bundled");
+        writeProject("nativeDir.set(file(\"natives\"))\n        platform.set(\"linux-x64\")");
+        var result = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("processResources").build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":processResources").getOutcome());
+        Path bundled = project.resolve("build/resources/main/META-INF/native/linux-x64");
+        String manifest = Files.readString(bundled.resolve("SHA256SUMS"), StandardCharsets.UTF_8);
+        assertEquals(sha256Of("jni bytes") + "  libgk_counter_jni.so\n"
+                + sha256Of("runtime bytes") + "  libleanshared.so\n", manifest,
+                "one line per bundled native, in sha256sum format, and nothing for files that are not bundled");
+        assertTrue(Files.exists(bundled.resolve("libgk_counter_jni.so")), "the native itself is bundled");
     }
 }

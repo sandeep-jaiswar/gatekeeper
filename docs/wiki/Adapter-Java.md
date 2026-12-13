@@ -113,9 +113,14 @@ Requirements and limits:
   load. A JVM removes cache directories of other versions of the same library, and temporary directories older than an
   hour, only while no JVM holds that lock; otherwise it skips cleanup and a later start tries again. A runtime another
   JVM still has loaded may not be removable on Windows; it is removed by a later start.
-- The runtime is about 240 MB per platform. A warm start reads every bundled file to compute the digest, which costs
-  less than the copy it avoids. The completeness check compares file lengths, so a copy damaged in place with the same
-  length is not detected. Hashing the cached copy as well would catch that, at the cost of a second full read.
+- The Gradle plugin records each native's SHA-256 in `META-INF/native/<platform>/SHA256SUMS` (sha256sum format) when it
+  bundles them. The loader reads that manifest instead of hashing the libraries, so a warm start reads a few hundred
+  bytes, and it checks every file it copies against its digest, so a jar whose manifest does not match its libraries
+  fails with "does not match its digest". A jar without a manifest, such as one built by hand or by an older plugin,
+  still works: the loader hashes the bundled files itself, about 240 MB per platform, on every start. The Maven plugin
+  does not bundle natives, so a hand-built jar should include the manifest.
+- The completeness check compares file lengths, so a copy damaged in place with the same length is not detected.
+  Hashing the cached copy as well would catch that, at the cost of a second full read.
 
 ## Catching drift: `verify`
 

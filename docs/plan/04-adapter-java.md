@@ -30,7 +30,8 @@ backend.
     that the native library loads with the IR's ABI version runs the generated bridge in a child JVM. See
     [Adapter-Java](../wiki/Adapter-Java.md#catching-drift-verify).
 - The native library for each platform is bundled in the jar under
-  `META-INF/native/<os>-<arch>/`, and the loader copies it into a cache keyed by a content digest at first use,
+  `META-INF/native/<os>-<arch>/` with a `SHA256SUMS` manifest, and the loader copies it into a cache keyed by a content
+  digest (read from the manifest when present) at first use,
   written by an atomic rename, with cleanup of other versions guarded by a per-library lock (see
   [Adapter-Java](../wiki/Adapter-Java.md)).
 

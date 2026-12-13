@@ -3,7 +3,8 @@
 # Lean runtime are packed in a jar under META-INF/native/<os>-<arch>/ and loaded with no java.library.path. Three runs: a
 # cold start (the runtime is copied into the cache), a warm start (the cache is reused), a start after the cached runtime
 # was truncated, which must be detected and rewritten, and three concurrent cold starts on an empty cache, which must agree
-# and leave one complete entry. Every run must print the same results.
+# and leave one complete entry, then a jar with a SHA256SUMS manifest (must agree and use the same cache entry) and a jar
+# whose manifest has one wrong digest (must fail). Every run that should succeed must print the same results.
 #
 # Environment: JDK 21 java, javac and jar on PATH (JAVA_HOME set by setup-java in CI); the Lean toolchain (elan) on PATH.
 # On Windows the native library is built with the clang that ships with the Lean toolchain and Ninja, the same choice
@@ -156,4 +157,40 @@ leftovers=("$race"/tmp/gatekeeper-native/*.tmp-*)
 [ "${#leftovers[@]}" -eq 1 ] && [ ! -e "${leftovers[0]}" ] || fail "temporary cache directories were left behind"
 rm -rf "$race"
 
-echo "native-bundle-check: passed on $platform (cold, warm, damaged-cache and concurrent starts agree)"
+echo "== bundled SHA256SUMS: a correct manifest must agree and share the cache entry; a wrong digest must fail"
+sha_of() { if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+manifest="$work/stage/META-INF/native/$platform/SHA256SUMS"
+( cd "$work/native" && for f in "$jni" "${runtime[@]}"; do printf '%s  %s\n' "$(sha_of "$f")" "$f"; done ) > "$manifest"
+jar cf "$work/counter-manifest.jar" -C "$work/stage" .
+mrun() { java -Djava.io.tmpdir="$1" -cp "$2" NativeBundleCheck 2>&1 | grep -v "JAVA_TOOL_OPTIONS\|_JAVA_OPTIONS"; }
+
+mtmp="$work/tmp-manifest"
+mkdir -p "$mtmp"
+mout="$(mrun "$mtmp" "$work/counter-manifest.jar")" || { echo "$mout"; fail "start with a manifest failed"; }
+[ "$mout" = "$cold" ] || fail "start with a manifest printed different results"
+[ "$(ls -A "$mtmp/gatekeeper-native" | grep -v '\.lock$')" = "$(ls -A "$tmpdir/gatekeeper-native" | grep -v '\.lock$')" ] \
+  || fail "a manifest and a computed digest must key the same cache entry"
+
+# sha256sum --binary writes "hex *name"; the loader must read that record form too.
+binstage="$work/binstage"
+mkdir -p "$binstage"
+cp -r "$work/stage/." "$binstage/"
+sed 's/  / */' "$manifest" > "$binstage/META-INF/native/$platform/SHA256SUMS"
+jar cf "$work/counter-binary.jar" -C "$binstage" .
+bintmp="$work/tmp-binary"
+mkdir -p "$bintmp"
+binout="$(mrun "$bintmp" "$work/counter-binary.jar")" || { echo "$binout"; fail "start with a binary-mode manifest failed"; }
+[ "$binout" = "$cold" ] || fail "start with a binary-mode manifest printed different results"
+
+sed '1s/^[0-9a-f]\{64\}/0000000000000000000000000000000000000000000000000000000000000000/' "$manifest" > "$work/wrong-digest.sums"
+badstage="$work/badstage"
+mkdir -p "$badstage"
+cp -r "$work/stage/." "$badstage/"
+cp "$work/wrong-digest.sums" "$badstage/META-INF/native/$platform/SHA256SUMS"
+jar cf "$work/counter-bad.jar" -C "$badstage" .
+btmp="$work/tmp-bad"
+mkdir -p "$btmp"
+if bout="$(mrun "$btmp" "$work/counter-bad.jar")"; then fail "a wrong digest in the manifest was accepted"; fi
+grep -q "does not match its digest" <<< "$bout" || { echo "$bout"; fail "a wrong digest failed without saying why"; }
+
+echo "native-bundle-check: passed on $platform (cold, warm, damaged-cache, concurrent starts and bundled manifest agree; a wrong digest fails)"
