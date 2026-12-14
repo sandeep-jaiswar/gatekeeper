@@ -55,4 +55,7 @@ case "$(uname -s)" in
   Darwin) ext=dylib ;;
   *) ext=so ;;
 esac
-echo "built: $(ls "$build"/*gk_*_jni.$ext)"
+jni_file="$(basename "$(ls "$build"/*gk_*_jni.$ext)")"
+# The load order of the runtime libraries comes from the built library's dependency graph, not from a list kept by hand.
+bash "$here/write-manifest.sh" "$build" "$jni_file"
+echo "built: $build/$jni_file"

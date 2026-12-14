@@ -87,12 +87,33 @@ class GatekeeperPluginTest {
         Files.createDirectories(natives);
         Files.writeString(natives.resolve("gk_counter_jni.dll"), "stub");
         Files.writeString(natives.resolve("libleanshared.dll"), "stub");
+        Files.writeString(natives.resolve("gatekeeper-natives.txt"), "libleanshared.dll\ngk_counter_jni.dll\n");
         writeProject("nativeDir.set(file(\"natives\"))\n    platform.set(\"win-x64\")");
         GradleRunner.create().withProjectDir(project.toFile())
                 .withPluginClasspath().withArguments("processResources").build();
         Path out = project.resolve("build/resources/main/META-INF/native/win-x64");
         assertTrue(Files.exists(out.resolve("gk_counter_jni.dll")), "JNI library bundled");
         assertTrue(Files.exists(out.resolve("libleanshared.dll")), "runtime bundled");
+        assertTrue(Files.exists(out.resolve("gatekeeper-natives.txt")), "load order bundled");
+    }
+
+    @Test
+    void bundlesOnlyWhatTheManifestListsAndFailsWhenTheyDisagree() throws IOException {
+        Path natives = project.resolve("natives");
+        Files.createDirectories(natives);
+        Files.writeString(natives.resolve("libgk_counter_jni.so"), "jni");
+        Files.writeString(natives.resolve("libleanshared.so"), "runtime");
+        Files.writeString(natives.resolve("gatekeeper-natives.txt"), "libleanshared.so\nlibgk_counter_jni.so\nlibgone.so\n");
+        writeProject("nativeDir.set(file(\"natives\"))\n        platform.set(\"linux-x64\")");
+        var result = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("processResources").buildAndFail();
+        assertTrue(result.getOutput().contains("lists libgone.so"), result.getOutput());
+
+        var missing = project.resolve("natives/gatekeeper-natives.txt");
+        Files.delete(missing);
+        var noManifest = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("processResources").buildAndFail();
+        assertTrue(noManifest.getOutput().contains("gatekeeper-natives.txt is missing"), noManifest.getOutput());
     }
 
     @Test
@@ -113,6 +134,7 @@ class GatekeeperPluginTest {
         Files.writeString(natives.resolve("libgk_counter_jni.so"), "jni bytes");
         Files.writeString(natives.resolve("libleanshared.so"), "runtime bytes");
         Files.writeString(natives.resolve("libgk_counter_jni.lib"), "import library, not bundled");
+        Files.writeString(natives.resolve("gatekeeper-natives.txt"), "libleanshared.so\nlibgk_counter_jni.so\n");
         writeProject("nativeDir.set(file(\"natives\"))\n        platform.set(\"linux-x64\")");
         var result = GradleRunner.create().withProjectDir(project.toFile())
                 .withPluginClasspath().withArguments("processResources").build();

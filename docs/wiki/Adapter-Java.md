@@ -103,8 +103,13 @@ Requirements and limits:
 - JDK 21 or later. The native calls use JNI, which works on every JDK from 21 on. The FFM backend for JDK 22+
   is not built yet.
 - Bundled natives are checked on Linux x64, macOS and Windows x64 by `examples/java-counter/native-bundle-check.sh`
-  in CI. Each platform's runtime files are the ones the native build copies beside the JNI library: Windows has
-  four DLLs (`libleanshared_1`, `libleanshared_2`, `libleanshared`, `libInit_shared`), macOS has two dylibs, Linux one.
+  in CI. No runtime library name is kept by hand. `native/build-jni.sh` writes `gatekeeper-natives.txt` beside the JNI
+  library from the built library's dependency graph (`readelf -d`, `otool -L` or `dumpbin /dependents`): one file name
+  per line in load order, dependencies first and the JNI library last, listing only the libraries that sit in the build
+  folder. The Gradle plugin bundles exactly the files it lists, and fails when a listed file is missing or the manifest
+  is absent. The loader reads the manifest from the bundle and fails with a clear message when it is missing, lists a
+  library that is not bundled, or does not end with the selected JNI library. After a Lean upgrade, rebuild the native
+  library and the list follows. A hand-built jar must include `gatekeeper-natives.txt` beside the libraries.
 - The bundled libraries are copied to `gatekeeper-native` in the temporary directory, into a directory named by a
   SHA-256 digest of every bundled file's name and contents. A changed runtime, even one of the same size, gets a new
   directory, so a stale copy is never loaded. Each copy is built in a private temporary directory and moved into place
