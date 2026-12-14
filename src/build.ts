@@ -25,6 +25,10 @@ export interface BuildOptions {
   prefix?: string;
   /** C ABI test source for that spec. Empty string = no test. Omitted = the CMakeLists default. */
   cTest?: string;
+  /** Directory holding the spec's generated C shim. Omitted = the native directory. */
+  shimDir?: string;
+  /** Generated JNI glue; when set the library also exports the JNI symbols and is named <prefix>_jni. */
+  jniSource?: string;
 }
 
 export interface BuildResult {
@@ -99,6 +103,8 @@ export function build(opts: BuildOptions): BuildResult {
   const specArgs = [
     ...(opts.prefix ? [`-DGK_SPEC=${opts.prefix}`] : []),
     ...(opts.cTest !== undefined ? [`-DGK_C_TEST=${opts.cTest}`] : []),
+    ...(opts.shimDir ? [`-DGK_SHIM_DIR=${resolve(opts.shimDir).replace(/\\/g, "/")}`] : []),
+    ...(opts.jniSource ? [`-DGK_JNI_SOURCE=${resolve(opts.jniSource).replace(/\\/g, "/")}`] : []),
   ];
   let cmakeArgs = opts.cmakeArgs;
   if (process.platform === "win32" && cmakeArgs.length === 0) {

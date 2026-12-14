@@ -17,6 +17,8 @@ The first release.
 - **Checking and proving:** `check` (bounded exhaustive or sampled state search), `ir`, and `lean`, which
   generates a Lean 4 model and proves that the initial state satisfies the invariants, that every transition
   preserves them and that the transitions are deterministic. Lean is pinned to `leanprover/lean4:v4.36.0`.
+- **One-step build:** `gatekeeper build <spec.yaml>` produces the IR, the proved model, the native library and
+  optionally the Java binding, records their digests in `gatekeeper-manifest.json`, and `--check` fails on stale output.
 - **Proof diagnostics:** a failed proof is explained in spec terms: which invariant is broken by which
   transition, with a reachable counterexample trace, or, when the invariant is true but not inductive, an
   unreachable state and a hint to add a supporting invariant. `lean` prints proof time (total and per module;
