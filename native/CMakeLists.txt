@@ -87,6 +87,8 @@ if(GK_JNI_SOURCE)
   target_sources(${GK_SPEC} PRIVATE "${GK_JNI_SOURCE}")
   target_include_directories(${GK_SPEC} PRIVATE "${JNI_INCLUDE}" "${JNI_MD}")
   set_target_properties(${GK_SPEC} PROPERTIES OUTPUT_NAME ${GK_SPEC}_jni)
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gk-jni-path-$<CONFIG>.txt"
+    CONTENT "$<TARGET_FILE:${GK_SPEC}>\n")
 endif()
 target_link_directories(${GK_SPEC} PRIVATE "${LEAN_PREFIX}/lib/lean")
 if(MSVC)

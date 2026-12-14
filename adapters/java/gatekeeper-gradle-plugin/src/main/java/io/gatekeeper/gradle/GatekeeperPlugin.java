@@ -17,11 +17,6 @@ public final class GatekeeperPlugin implements Plugin<Project> {
     static final String GENERATE_TASK = "gatekeeperGenerate";
     static final String VERIFY_TASK = "gatekeeperVerify";
     static final String DIGESTS_TASK = "gatekeeperNativeDigests";
-    /** Only the shared libraries: the build folder also holds import libraries and .def files. */
-    static final String[] NATIVE_PATTERNS = {"libgk_*_jni.so", "libgk_*_jni.dylib", "gk_*_jni.dll",
-            "libleanshared*.so", "libleanshared*.dylib", "libleanshared*.dll",
-            "libInit_shared.dylib", "libInit_shared.dll"};
-
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply("java");
@@ -73,19 +68,19 @@ public final class GatekeeperPlugin implements Plugin<Project> {
         TaskProvider<NativeDigestsTask> digests = project.getTasks().register(DIGESTS_TASK, NativeDigestsTask.class, t -> {
             t.setGroup("gatekeeper");
             t.setDescription("Writes SHA256SUMS for the bundled natives.");
+            // The libraries the native build's manifest lists, not a name pattern: the build folder also holds import
+            // libraries and .def files, and the runtime's file names change between Lean versions.
             t.getNatives().from(project.provider(() -> ext.getNativeDir().isPresent()
-                    ? project.fileTree(ext.getNativeDir().get().getAsFile(), tree -> tree.include(NATIVE_PATTERNS))
-                    : project.files()));
+                    ? NativeManifest.read(ext.getNativeDir().get().getAsFile()).stream()
+                            .map(n -> new java.io.File(ext.getNativeDir().get().getAsFile(), n)).toList()
+                    : List.of()));
             t.getOutputDir().set(project.getLayout().getBuildDirectory().dir("gatekeeper/native-manifest"));
         });
 
         project.getTasks().named("processResources", ProcessResources.class, pr -> {
             pr.from(project.provider(() -> ext.getNativeDir().isPresent()
-                    ? List.of(ext.getNativeDir().get().getAsFile())
-                    : List.of()), spec -> {
-                spec.include(NATIVE_PATTERNS);
-                spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p));
-            });
+                    ? NativeManifest.bundled(ext.getNativeDir().get().getAsFile())
+                    : List.of()), spec -> spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p)));
             pr.from(digests.flatMap(NativeDigestsTask::getOutputDir),
                     spec -> spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p)));
         });

@@ -295,6 +295,7 @@ final class JavaSources {
                     static final int STATE_SLOTS = {{slots}};
                     private static final String LIBRARY = {{library}};
                     private static final String MANIFEST = "SHA256SUMS";
+                    private static final String LOAD_ORDER = "gatekeeper-natives.txt";
                     private static final long[][] PARAM_MIN = { {{mins}} };
                     private static final long[][] PARAM_MAX = { {{maxs}} };
                     private static volatile boolean loaded;
@@ -379,8 +380,7 @@ final class JavaSources {
                      */
                     private static void loadBundled(String dir, String file) {
                         ClassLoader cl = {{bridge}}.class.getClassLoader();
-                        List<String> names = new ArrayList<>(List.of(runtimeLibraries()));
-                        names.add(file);
+                        List<String> names = loadOrder(cl, dir, file);
                         Map<String, String> digests = digests(cl, dir, file, names);
                         Path base = Path.of(System.getProperty("java.io.tmpdir"), "gatekeeper-native");
                         Path root = base.resolve(LIBRARY + "-" + fingerprint(names, digests));
@@ -504,10 +504,15 @@ final class JavaSources {
                      * from the same bundle. Null when that bundle has none.
                      */
                     private static InputStream manifestOf(ClassLoader cl, String dir, String file) throws IOException {
+                        return siblingOf(cl, dir, file, MANIFEST);
+                    }
+
+                    /** A file bundled beside the selected JNI library, resolved from that library's own URL. Null when absent. */
+                    private static InputStream siblingOf(ClassLoader cl, String dir, String file, String name) throws IOException {
                         URL library = cl.getResource(dir + file);
                         if (library == null) return null;
                         try {
-                            return new URL(library, MANIFEST).openStream();
+                            return new URL(library, name).openStream();
                         } catch (FileNotFoundException e) {
                             return null;
                         }
@@ -625,17 +630,36 @@ final class JavaSources {
                     }
 
                     /**
-                     * Runtime libraries the JNI library links against, in load order. These are the names the native build
-                     * copies beside the JNI library (native/CMakeLists.txt): Windows splits the runtime into four DLLs,
-                     * macOS and Linux have libleanshared and, on macOS, libInit_shared.
+                     * The libraries to load, in load order, from the {@code gatekeeper-natives.txt} that the native build
+                     * writes from the built library's dependency graph (native/write-manifest.sh). The selected JNI library
+                     * must be the last entry. The file is read from beside that library's own URL, so it always comes from
+                     * the same bundle.
                      */
-                    private static String[] runtimeLibraries() {
-                        String p = platform();
-                        if (p.startsWith("win")) {
-                            return new String[] {"libInit_shared.dll", "libleanshared_1.dll", "libleanshared_2.dll", "libleanshared.dll"};
+                    private static List<String> loadOrder(ClassLoader cl, String dir, String file) {
+                        List<String> names = new ArrayList<>();
+                        try (InputStream in = siblingOf(cl, dir, file, LOAD_ORDER)) {
+                            if (in == null) {
+                                throw new IllegalStateException(dir + LOAD_ORDER + " is missing; rebuild the native library "
+                                        + "with native/build-jni.sh and bundle the file with it");
+                            }
+                            try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                                for (String line; (line = r.readLine()) != null; ) {
+                                    String n = line.trim();
+                                    if (!n.isEmpty() && !n.startsWith("#")) names.add(n);
+                                }
+                            }
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot read " + dir + LOAD_ORDER, e);
                         }
-                        if (p.startsWith("osx")) return new String[] {"libleanshared.dylib", "libInit_shared.dylib"};
-                        return new String[] {"libleanshared.so"};
+                        if (names.isEmpty() || !names.get(names.size() - 1).equals(file)) {
+                            throw new IllegalStateException(dir + LOAD_ORDER + " must end with " + file + ", but lists " + names);
+                        }
+                        for (String n : names) {
+                            if (cl.getResource(dir + n) == null) {
+                                throw new IllegalStateException(dir + LOAD_ORDER + " lists " + n + ", which is not bundled");
+                            }
+                        }
+                        return names;
                     }
 
                     private static String platform() {
