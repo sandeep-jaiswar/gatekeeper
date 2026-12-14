@@ -52,8 +52,11 @@ public record BuildManifest(List<String> problems, Path sources, Path testSource
         Path testResources = path(dir, java, "testResources");
         for (Path root : new Path[] {sources, testSources, testResources}) {
             if (root == null || !Files.isDirectory(root)) continue;
-            try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(Files::isRegularFile).filter(p -> !listed.contains(p.normalize()))
+            // Resolve the root link without following directory links inside the generated tree.
+            Path target = root.toRealPath();
+            try (Stream<Path> walk = Files.walk(target)) {
+                walk.filter(Files::isRegularFile).map(p -> root.resolve(target.relativize(p)))
+                        .filter(p -> !listed.contains(p.normalize()))
                         .forEach(p -> problems.add(p + " is not in the build manifest"));
             }
         }

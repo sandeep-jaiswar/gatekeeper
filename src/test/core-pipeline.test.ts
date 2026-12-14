@@ -64,6 +64,93 @@ test("a failed step leaves no manifest", () => {
   assert.equal(existsSync(join(s.dir, "out", MANIFEST_FILE)), false);
 });
 
+test("Java defaults resolve beside the config and contribute to the input digest", () => {
+  const s = setup();
+  const config = "java:\n  package: test.binding\n  nativeLibrary: custom\n";
+  const first = join(s.dir, "gatekeeper.yaml");
+  const second = join(mkdirSync(join(s.dir, "other"), { recursive: true })!, "gatekeeper.yaml");
+  writeFileSync(first, config);
+  writeFileSync(second, config);
+  const options = { ...s.options(), javaConfig: first, codegenClasspath: "fixture" };
+  const steps: Steps = {
+    ...s.steps,
+    java: (o) => {
+      const src = join(o.javaConfig!, "..", "target/generated-sources/gatekeeper");
+      const glue = join(o.out, "java/native");
+      mkdirSync(src, { recursive: true });
+      mkdirSync(glue, { recursive: true });
+      writeFileSync(join(src, "Bridge.java"), "class Bridge {}");
+      writeFileSync(join(glue, "custom_jni.c"), "jni");
+      return 0;
+    },
+    native: (o, at, jniSource) => {
+      assert.equal(jniSource, join(o.out, "java/native/custom_jni.c"));
+      return s.steps.native(o, at, jniSource);
+    },
+  };
+
+  assert.equal(runPipeline(options, steps), 0);
+  const manifestPath = join(options.out, MANIFEST_FILE);
+  const initial = JSON.parse(readFileSync(manifestPath, "utf8"));
+  assert.equal(initial.java.sources, "../target/generated-sources/gatekeeper");
+  assert.equal(runPipeline({ ...options, javaConfig: second, check: true }, steps), BUILD_STALE);
+  assert.equal(runPipeline({ ...options, javaConfig: second }, steps), 0);
+  const moved = JSON.parse(readFileSync(manifestPath, "utf8"));
+  assert.notEqual(moved.inputsSha256, initial.inputsSha256);
+  assert.equal(moved.java.sources, "../other/target/generated-sources/gatekeeper");
+});
+
+test("Java drift is read-only in check mode and a rebuild repairs managed roots", () => {
+  const s = setup();
+  const javaConfig = join(s.dir, "gatekeeper.yaml");
+  const config = "java:\n  package: test.binding\n  output: generated\n";
+  writeFileSync(javaConfig, config + "  traces: traces\n");
+  const options = { ...s.options(), javaConfig, codegenClasspath: "fixture" };
+  const steps: Steps = {
+    ...s.steps,
+    java: (o) => {
+      const outputs = [join(s.dir, "generated/Bridge.java"), join(o.out, "java/native/gk_counter_jni.c")];
+      if (readFileSync(javaConfig, "utf8").includes("traces:")) {
+        outputs.push(join(o.out, "java/test/Test.java"), join(o.out, "java/test-resources/trace.jsonl"));
+      }
+      for (const file of outputs) {
+        mkdirSync(join(file, ".."), { recursive: true });
+        writeFileSync(file, "generated");
+      }
+      return 0;
+    },
+  };
+
+  assert.equal(runPipeline(options, steps), 0);
+  const manifestPath = join(options.out, MANIFEST_FILE);
+  const initial = readFileSync(manifestPath, "utf8");
+  const roots = JSON.parse(initial).java;
+  assert.deepEqual([roots.sources, roots.testSources, roots.testResources],
+    ["../generated", "java/test", "java/test-resources"]);
+  const extras = [join(s.dir, "generated/Extra.java"), join(options.out, "java/test-resources/extra.jsonl")];
+  for (const file of extras) writeFileSync(file, "extra");
+  const unrelated = join(options.out, "java/keep.txt");
+  writeFileSync(unrelated, "keep");
+  assert.equal(runPipeline({ ...options, check: true }, steps), BUILD_STALE);
+  assert.ok(extras.every(existsSync));
+  assert.equal(readFileSync(manifestPath, "utf8"), initial);
+
+  assert.equal(runPipeline(options, steps), 0);
+  assert.ok(extras.every((file) => !existsSync(file)));
+  assert.equal(runPipeline({ ...options, check: true }, steps), 0);
+
+  writeFileSync(javaConfig, config);
+  assert.equal(runPipeline({ ...options, check: true }, steps), BUILD_STALE);
+  assert.ok(existsSync(join(options.out, roots.testSources)));
+  assert.equal(runPipeline(options, steps), 0);
+  const withoutTraces = JSON.parse(readFileSync(manifestPath, "utf8"));
+  assert.equal(withoutTraces.java.testSources, undefined);
+  assert.equal(withoutTraces.java.testResources, undefined);
+  assert.ok(!existsSync(join(options.out, roots.testSources)));
+  assert.ok(!existsSync(join(options.out, roots.testResources)));
+  assert.equal(readFileSync(unrelated, "utf8"), "keep");
+});
+
 test("the JNI library is found where CMake says it is, including Release/", () => {
   const dir = mkdtempSync(join(tmpdir(), "gk-jni-"));
   assert.equal(jniDirectory(dir), dir);

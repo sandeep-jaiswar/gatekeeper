@@ -6,6 +6,7 @@ import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.language.jvm.tasks.ProcessResources;
 
 import java.io.IOException;
@@ -85,7 +86,28 @@ public final class GatekeeperPlugin implements Plugin<Project> {
                     ? main.getRuntimeClasspath()
                     : project.files()));
         });
-        Callable<Object> checked = () -> ext.getManifestDir().isPresent() ? checkManifest : verify;
+        TaskProvider<VerifyManifestNativesTask> verifyManifestNatives = project.getTasks().register(
+                "gatekeeperVerifyManifestNatives", VerifyManifestNativesTask.class, t -> {
+                    t.setGroup("gatekeeper");
+                    t.setDescription("Checks the ABI of the native bundle selected in manifest mode.");
+                    t.dependsOn(checkManifest);
+                    t.getSources().set(project.getLayout().dir(ext.getManifestDir().map(d -> {
+                        var dir = recorded(ext, BuildManifest::sources);
+                        return dir == null ? null : dir.toFile();
+                    })));
+                    t.getNativeDir().set(ext.getNativeDir());
+                    t.getPlatform().set(ext.getPlatform());
+                    t.getRuntimeClasspath().from(project.getTasks().named("compileJava", JavaCompile.class)
+                            .flatMap(JavaCompile::getDestinationDirectory));
+                    t.getRuntimeClasspath().from(project.getConfigurations().getByName(main.getRuntimeClasspathConfigurationName()));
+                });
+        Callable<Object> manifestChecks = () -> {
+            var nativeDir = ext.getNativeDir().getOrNull();
+            return nativeDir != null && !nativeDir.getAsFile().toPath().toAbsolutePath().normalize()
+                    .equals(recorded(ext, BuildManifest::nativeDir))
+                    ? verifyManifestNatives : checkManifest;
+        };
+        Callable<Object> checked = () -> ext.getManifestDir().isPresent() ? manifestChecks.call() : verify;
         project.getTasks().named("check", t -> t.dependsOn(checked));
 
         // The manifest records each native's SHA-256, so the loader need not hash the libraries at every start.
@@ -102,6 +124,7 @@ public final class GatekeeperPlugin implements Plugin<Project> {
         });
 
         project.getTasks().named("processResources", ProcessResources.class, pr -> {
+            pr.dependsOn((Callable<Object>) () -> ext.getManifestDir().isPresent() ? manifestChecks.call() : List.of());
             pr.from(project.provider(() -> ext.getNativeDir().isPresent()
                     ? NativeManifest.bundled(ext.getNativeDir().get().getAsFile())
                     : List.of()), spec -> spec.into(ext.getPlatform().map(p -> "META-INF/native/" + p)));

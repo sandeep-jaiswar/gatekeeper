@@ -98,11 +98,22 @@ Its constructor calls `<Name>Bridge.load()`, which finds the library in one of t
 Either way the loader refuses a library whose ABI version differs from the spec, so rebuild the native library
 when the spec changes.
 
-Using the output of `gatekeeper build`: after `gatekeeper build <spec> --out <dir> --java <gatekeeper.yaml>`, set
-`manifestDir` (Gradle) or `-Dgatekeeper.manifestDirectory=<dir>` (Maven), and `spec`. The plugin then generates nothing.
-It checks that the spec and every artifact recorded in `<dir>/gatekeeper-manifest.json` still match their digests and
-compiles the recorded sources; Gradle also bundles the recorded natives. Run `gatekeeper build --check` in CI as well:
-only it notices a changed Gatekeeper version or build option.
+Generate the binding and the natives in one step:
+
+```sh
+gatekeeper build "$SPEC" --out "$OUT" --java "$JAVA_CONFIG" --codegen-cp "$CODEGEN_CP" "${CMAKE_ARGS[@]}"
+```
+
+Set `manifestDir` (Gradle) or `-Dgatekeeper.manifestDirectory=<dir>` (Maven) to the same output directory, and set
+`spec`. The plugin checks the spec and artifact digests, then compiles the recorded sources. Gradle also bundles
+the natives and checks the ABI if `nativeDir` points to a different directory.
+
+In CI, repeat all the build arguments, including any `--cmake-arg` options in the Bash array `CMAKE_ARGS`, and append
+`--check`. This also checks for changes to Gatekeeper itself or the build options.
+
+```sh
+gatekeeper build "$SPEC" --out "$OUT" --java "$JAVA_CONFIG" --codegen-cp "$CODEGEN_CP" "${CMAKE_ARGS[@]}" --check
+```
 
 Requirements and limits:
 

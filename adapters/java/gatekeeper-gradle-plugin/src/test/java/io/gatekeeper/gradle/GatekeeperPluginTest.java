@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import io.gatekeeper.codegen.GenConfig;
+import io.gatekeeper.codegen.Generator;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
@@ -141,6 +143,38 @@ class GatekeeperPluginTest {
         var stale = GradleRunner.create().withProjectDir(project.toFile())
                 .withPluginClasspath().withArguments("build").buildAndFail();
         assertTrue(stale.getOutput().contains("changed after it was built"), stale.getOutput());
+    }
+
+    @Test
+    void rejectsIncompatibleOverrideBeforeCreatingTheJar() throws Exception {
+        Path out = Files.createDirectories(project.resolve("gk"));
+        Path src = out.resolve("src");
+        Path spec = repo().resolve("spec/counter.yaml");
+        Generator.generate(repo().resolve("examples/java-counter/gatekeeper/counter.ir.json"),
+                new GenConfig("com.example.counter.gate", null, null, null, src),
+                new Generator.Outputs(src, out.resolve("glue"), null, null));
+        var artifacts = new java.util.StringJoiner(",");
+        try (var files = Files.walk(src)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                artifacts.add("\"" + out.relativize(file).toString().replace('\\', '/') + "\":\""
+                        + sha256Of(Files.readString(file)) + "\"");
+            }
+        }
+        Files.writeString(out.resolve("gatekeeper-manifest.json"), "{\"manifest\":1,\"specSha256\":\""
+                + sha256Of(Files.readString(spec)) + "\",\"artifacts\":{" + artifacts
+                + "},\"java\":{\"sources\":\"src\",\"nativeDir\":\"native\"}}");
+        Path override = Files.createDirectories(project.resolve("override"));
+        String library = System.mapLibraryName("gk_counter_jni");
+        Files.writeString(override.resolve(library), "incompatible");
+        Files.writeString(override.resolve("gatekeeper-natives.txt"), library + "\n");
+        writeProject("manifestDir.set(file(\"gk\"))\n    nativeDir.set(file(\"override\"))");
+
+        var result = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("jar").buildAndFail();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":gatekeeperCheckManifest").getOutcome());
+        assertEquals(TaskOutcome.FAILED, result.task(":gatekeeperVerifyManifestNatives").getOutcome());
+        assertTrue(result.getOutput().contains("cannot bundle " + override), result.getOutput());
+        assertTrue(Files.notExists(project.resolve("build/libs/sample.jar")), "no jar was created");
     }
 
     @Test
