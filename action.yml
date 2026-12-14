@@ -1,7 +1,5 @@
-name: Gatekeeper
-description: >-
-  Validate and model-check a Gatekeeper spec, prove it in Lean 4, test your implementation against the proved
-  model, and publish JUnit, JSON and HTML reports with a job summary.
+name: Gatekeeper Spec Verifier
+description: Model-check a Gatekeeper spec, prove it in Lean 4, test your code against the model, and report results.
 author: Sandeep Jaiswar
 branding:
   icon: shield
