@@ -117,6 +117,33 @@ class GatekeeperPluginTest {
     }
 
     @Test
+    void manifestDirCompilesTheRecordedSourcesAndFailsWhenTheyAreStale() throws Exception {
+        Files.writeString(project.resolve("spec.yaml"), "spec");
+        Path src = Files.createDirectories(project.resolve("gk/src"));
+        Files.writeString(src.resolve("Built.java"), "public class Built {}");
+        Files.writeString(project.resolve("gk/gatekeeper-manifest.json"), "{\"manifest\":1,\"specSha256\":\""
+                + sha256Of("spec") + "\",\"artifacts\":{\"src/Built.java\":\"" + sha256Of("public class Built {}")
+                + "\"},\"java\":{\"sources\":\"src\",\"nativeDir\":\"native\"}}");
+        Files.createDirectories(project.resolve("gk/native"));
+        Files.writeString(project.resolve("gk/native/gatekeeper-natives.txt"), "libgk_counter_jni.so\n");
+        Files.writeString(project.resolve("gk/native/libgk_counter_jni.so"), "jni");
+        writeProject("manifestDir.set(file(\"gk\"))\n    spec.set(file(\"spec.yaml\"))\n    platform.set(\"linux-x64\")");
+
+        var built = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("build").build();
+        assertEquals(TaskOutcome.SUCCESS, built.task(":gatekeeperCheckManifest").getOutcome());
+        assertEquals(null, built.task(":gatekeeperGenerate"), "nothing is generated");
+        assertTrue(Files.exists(project.resolve("build/classes/java/main/Built.class")), "recorded sources compiled");
+        assertTrue(Files.exists(project.resolve("build/resources/main/META-INF/native/linux-x64/libgk_counter_jni.so")),
+                "recorded natives bundled");
+
+        Files.writeString(project.resolve("spec.yaml"), "edited");
+        var stale = GradleRunner.create().withProjectDir(project.toFile())
+                .withPluginClasspath().withArguments("build").buildAndFail();
+        assertTrue(stale.getOutput().contains("changed after it was built"), stale.getOutput());
+    }
+
+    @Test
     void platformDefaultsToTheRunningJvm() {
         assertEquals("win-x64", Platforms.of("Windows 11", "amd64"));
         assertEquals("osx-arm64", Platforms.of("Mac OS X", "aarch64"));

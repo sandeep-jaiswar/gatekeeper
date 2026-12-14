@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BUILD_STALE, MANIFEST_FILE, PipelineOptions, runPipeline, Steps } from "../pipeline.js";
+import { BUILD_STALE, jniDirectory, MANIFEST_FILE, nativeArtifacts, PipelineOptions, runPipeline, Steps } from "../pipeline.js";
 import { loadSpec } from "../spec.js";
 
 function setup() {
@@ -62,4 +62,16 @@ test("a failed step leaves no manifest", () => {
   writeFileSync(s.specPath, readFileSync(s.specPath, "utf8") + "\n# edited\n");
   assert.equal(runPipeline(s.options(), { ...s.steps, native: () => 3 }), 3);
   assert.equal(existsSync(join(s.dir, "out", MANIFEST_FILE)), false);
+});
+
+test("the JNI library is found where CMake says it is, including Release/", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gk-jni-"));
+  assert.equal(jniDirectory(dir), dir);
+  const release = join(dir, "Release");
+  mkdirSync(release);
+  writeFileSync(join(dir, "gk-jni-path-Release.txt"), join(release, "gk_counter_jni.dll") + "\r\n");
+  writeFileSync(join(release, "gatekeeper-natives.txt"), "libInit_shared.dll\ngk_counter_jni.dll\n");
+  assert.equal(jniDirectory(dir), release);
+  assert.deepEqual(nativeArtifacts(dir),
+    ["gatekeeper-natives.txt", "libInit_shared.dll", "gk_counter_jni.dll"].map((n) => join(release, n)));
 });

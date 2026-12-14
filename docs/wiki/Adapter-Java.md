@@ -98,6 +98,12 @@ Its constructor calls `<Name>Bridge.load()`, which finds the library in one of t
 Either way the loader refuses a library whose ABI version differs from the spec, so rebuild the native library
 when the spec changes.
 
+Using the output of `gatekeeper build`: after `gatekeeper build <spec> --out <dir> --java <gatekeeper.yaml>`, set
+`manifestDir` (Gradle) or `-Dgatekeeper.manifestDirectory=<dir>` (Maven), and `spec`. The plugin then generates nothing.
+It checks that the spec and every artifact recorded in `<dir>/gatekeeper-manifest.json` still match their digests and
+compiles the recorded sources; Gradle also bundles the recorded natives. Run `gatekeeper build --check` in CI as well:
+only it notices a changed Gatekeeper version or build option.
+
 Requirements and limits:
 
 - JDK 21 or later. The native calls use JNI, which works on every JDK from 21 on. The FFM backend for JDK 22+

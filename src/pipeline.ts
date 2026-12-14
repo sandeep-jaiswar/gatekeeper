@@ -37,6 +37,8 @@ export interface Manifest {
   inputsSha256: string;
   /** Path relative to the build directory (forward slashes) to SHA-256. */
   artifacts: Record<string, string>;
+  /** Where the Java build finds what was generated, relative to the build directory. Present with --java. */
+  java?: { sources: string; testSources?: string; testResources?: string; nativeDir: string };
 }
 
 export interface Layout {
@@ -121,8 +123,19 @@ export function staleReasons(out: string, specSha256: string, inputsSha256: stri
   return reasons;
 }
 
+/**
+ * The directory holding the JNI library. CMake writes the library's path out, because a multi-configuration generator
+ * such as Visual Studio puts it in Release/.
+ */
+export function jniDirectory(nativeDir: string): string {
+  const file = join(nativeDir, "gk-jni-path-Release.txt");
+  if (!existsSync(file)) return nativeDir;
+  return dirname(readFileSync(file, "utf8").trim());
+}
+
 /** The shared libraries of a native build: those its load-order manifest lists, else every library it produced. */
-function nativeArtifacts(dir: string): string[] {
+export function nativeArtifacts(nativeDir: string): string[] {
+  const dir = jniDirectory(nativeDir);
   const order = join(dir, "gatekeeper-natives.txt");
   if (existsSync(order)) {
     const names = readFileSync(order, "utf8").split(/\r?\n/).filter(Boolean);
@@ -135,7 +148,7 @@ function nativeArtifacts(dir: string): string[] {
 }
 
 function writeManifestOfNatives(o: PipelineOptions, at: Layout, library: string): number {
-  const r = spawnSync("bash", [join(o.root, "native", "write-manifest.sh"), at.native, library], { stdio: "inherit" });
+  const r = spawnSync("bash", [join(o.root, "native", "write-manifest.sh"), jniDirectory(at.native), library], { stdio: "inherit" });
   if (r.status === 0) return BUILD_OK;
   if (r.error) console.error(`cannot run native/write-manifest.sh: ${r.error.message}`);
   return BUILD_NATIVE_FAILED;
@@ -239,8 +252,19 @@ export function runPipeline(o: PipelineOptions, steps: Steps = defaultSteps()): 
     ...(java ? [...filesUnder(java.output), ...filesUnder(join(out, "java"))] : []),
   ];
   const artifacts: Record<string, string> = {};
-  for (const f of [...new Set(files)]) artifacts[relative(out, f).replace(/\\/g, "/")] = sha256(readFileSync(f));
+  const rel = (p: string) => relative(out, p).replace(/\\/g, "/");
+  for (const f of [...new Set(files)]) artifacts[rel(f)] = sha256(readFileSync(f));
   const manifest: Manifest = { manifest: 1, spec: o.spec.name, specSha256, inputsSha256, artifacts };
+  if (java) {
+    const tests = join(out, "java", "test");
+    const resources = join(out, "java", "test-resources");
+    manifest.java = {
+      sources: rel(java.output),
+      ...(existsSync(tests) ? { testSources: rel(tests) } : {}),
+      ...(existsSync(resources) ? { testResources: rel(resources) } : {}),
+      nativeDir: rel(jniDirectory(at.native)),
+    };
+  }
   writeFileSync(join(out, MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`built ${o.spec.name}: ${Object.keys(artifacts).length} artifacts recorded in ${join(out, MANIFEST_FILE)}`);
   return BUILD_OK;
