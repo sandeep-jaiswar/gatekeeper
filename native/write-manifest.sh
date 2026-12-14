@@ -31,7 +31,7 @@ deps_of() {
     MINGW*|MSYS*|CYGWIN*)
       local tool="${DUMPBIN:-dumpbin}" winpath
       command -v "$tool" > /dev/null || { echo "write-manifest: dumpbin not found; run from a Visual Studio Developer shell or set DUMPBIN" >&2; exit 1; }
-      winpath="$(cygpath -w "$1")"
+      winpath="$(cygpath -w "$1")" || return
       # MSYS_NO_PATHCONV keeps Git Bash from rewriting dumpbin's /dependents switch into a path.
       MSYS_NO_PATHCONV=1 "$tool" /dependents "$winpath" | tr -d '\r' | sed -n 's/^[[:space:]]*\([^[:space:]]*\.[dD][lL][lL]\)[[:space:]]*$/\1/p'
       ;;
@@ -52,15 +52,19 @@ local_file() {
 order=()
 seen=" "
 visit() {
-  local file="$1" dep actual
+  local file="$1" deps dep actual
   seen="$seen$file "
+  deps="$(deps_of "$dir/$file")" || {
+    echo "write-manifest: dependency scan failed for $dir/$file" >&2
+    return 1
+  }
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
     actual="$(local_file "$dep")"
     [ -n "$actual" ] || continue
     case "$seen" in *" $actual "*) continue ;; esac
-    visit "$actual"
-  done < <(deps_of "$dir/$file")
+    visit "$actual" || return
+  done <<< "$deps"
   order+=("$file")
 }
 visit "$jni"

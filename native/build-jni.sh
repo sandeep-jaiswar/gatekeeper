@@ -30,7 +30,7 @@ compiler=()
 if [ -n "${CC:-}" ]; then compiler=(-DCMAKE_C_COMPILER="$CC"); fi
 linker=()
 if [ -n "${LINKER:-}" ]; then linker=(-DCMAKE_LINKER="$LINKER"); fi
-# GK_SPEC picks the spec's C prefix (default: order-lifecycle). The C ABI test is written for order-lifecycle, so a
+# GK_SPEC picks the spec's C prefix (CMake defaults to gk_counter). The default C ABI test is for the counter, so a
 # GK_SPEC build skips it unless GK_C_TEST names a test source.
 spec=()
 if [ -n "${GK_SPEC:-}" ]; then spec=(-DGK_SPEC="$GK_SPEC"); fi
@@ -50,12 +50,8 @@ cmake -S "$here" -B "$build" ${generator[@]+"${generator[@]}"} ${compiler[@]+"${
   -DGK_JNI_SOURCE="$glue"
 cmake --build "$build" --config Release
 
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) ext=dll ;;
-  Darwin) ext=dylib ;;
-  *) ext=so ;;
-esac
-jni_file="$(basename "$(ls "$build"/*gk_*_jni.$ext)")"
+IFS= read -r jni_path < "$build/gk-jni-path-Release.txt"
+jni_path="${jni_path%$'\r'}"
 # The load order of the runtime libraries comes from the built library's dependency graph, not from a list kept by hand.
-bash "$here/write-manifest.sh" "$build" "$jni_file"
-echo "built: $build/$jni_file"
+bash "$here/write-manifest.sh" "$(dirname "$jni_path")" "$(basename "$jni_path")"
+echo "built: $jni_path"
