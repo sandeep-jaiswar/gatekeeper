@@ -1,5 +1,6 @@
 package io.gatekeeper.maven;
 
+import io.gatekeeper.codegen.BuildManifest;
 import io.gatekeeper.codegen.GenConfig;
 import io.gatekeeper.codegen.Generator;
 
@@ -23,8 +24,19 @@ import java.io.IOException;
 @Mojo(name = "generate", defaultPhase = LifecyclePhase.GENERATE_SOURCES, threadSafe = true)
 public class GenerateMojo extends AbstractMojo {
 
-    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
-    @Parameter(property = "gatekeeper.ir", required = true)
+    /**
+     * The build directory of {@code gatekeeper build <spec> --java <config>}. When set, nothing is generated here: the
+     * goal checks that directory's manifest and adds the sources it records. {@code spec} is then required.
+     */
+    @Parameter(property = "gatekeeper.manifestDirectory")
+    private File manifestDirectory;
+
+    /** The spec file; only read with {@code manifestDirectory}. */
+    @Parameter(property = "gatekeeper.spec")
+    private File spec;
+
+    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. Required without manifestDirectory. */
+    @Parameter(property = "gatekeeper.ir")
     private File ir;
 
     /** Package for the generated API. */
@@ -71,6 +83,11 @@ public class GenerateMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
+        if (manifestDirectory != null) {
+            useBuild();
+            return;
+        }
+        if (ir == null) throw new MojoExecutionException("gatekeeper: ir is required");
         try {
             GenConfig cfg = new GenConfig(javaPackage, model, nativeLibrary,
                     traces == null ? null : traces.toPath(), outputDirectory.toPath());
@@ -87,6 +104,17 @@ public class GenerateMojo extends AbstractMojo {
             getLog().info("gatekeeper: generated " + javaPackage + "." + r.name() + " and " + r.bridgeFqn());
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             throw new MojoExecutionException("gatekeeper: cannot generate from " + ir + ": " + e.getMessage(), e);
+        }
+    }
+
+    private void useBuild() throws MojoExecutionException, MojoFailureException {
+        BuildManifest m = ManifestCheck.run(manifestDirectory, spec);
+        project.addCompileSourceRoot(m.sources().toString());
+        if (m.testSources() != null) project.addTestCompileSourceRoot(m.testSources().toString());
+        if (m.testResources() != null) {
+            Resource resource = new Resource();
+            resource.setDirectory(m.testResources().toString());
+            project.addTestResource(resource);
         }
     }
 }

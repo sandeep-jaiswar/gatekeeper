@@ -98,6 +98,7 @@ trace suite, or to produce coverage evidence for the trace suite itself.
 
 | Command | What it does |
 |---|---|
+| `gatekeeper build <spec.yaml> [--out <dir>] [--java <gatekeeper.yaml> --codegen-cp <classpath>] [--cmake-arg <arg>]... [--check]` | one step from spec to IR, proved Lean model, native library and, with `--java`, the Java binding; writes `gatekeeper-manifest.json` with the spec digest and every artifact digest (default directory `build/gatekeeper/<spec name>`). Unchanged inputs do nothing. `--check` writes nothing and exits 5 when anything is stale. The classpath may come from `GATEKEEPER_CODEGEN_CP` |
 | `gatekeeper build [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...` | builds the proved model as a native library with a C ABI, for embedding the model itself in an application (needs CMake and a C toolchain) |
 
 This is separate from testing: `gatekeeper test` never needs it.

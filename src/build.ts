@@ -25,6 +25,12 @@ export interface BuildOptions {
   prefix?: string;
   /** C ABI test source for that spec. Empty string = no test. Omitted = the CMakeLists default. */
   cTest?: string;
+  /** Directory holding the spec's generated C shim. Omitted = the native directory. */
+  shimDir?: string;
+  /** Generated JNI glue; omitted = build only the C ABI. */
+  jniSource?: string;
+  /** JNI library base name, without the _jni suffix; empty or omitted = use the C prefix. */
+  jniLibrary?: string;
 }
 
 export interface BuildResult {
@@ -99,6 +105,11 @@ export function build(opts: BuildOptions): BuildResult {
   const specArgs = [
     ...(opts.prefix ? [`-DGK_SPEC=${opts.prefix}`] : []),
     ...(opts.cTest !== undefined ? [`-DGK_C_TEST=${opts.cTest}`] : []),
+    ...(opts.shimDir ? [`-DGK_SHIM_DIR=${resolve(opts.shimDir).replace(/\\/g, "/")}`] : []),
+  ];
+  const jniArgs = [
+    `-DGK_JNI_SOURCE=${opts.jniSource ? resolve(opts.jniSource).replace(/\\/g, "/") : ""}`,
+    `-DGK_JNI_LIBRARY=${opts.jniLibrary ?? ""}`,
   ];
   let cmakeArgs = opts.cmakeArgs;
   if (process.platform === "win32" && cmakeArgs.length === 0) {
@@ -107,7 +118,9 @@ export function build(opts: BuildOptions): BuildResult {
     cmakeArgs = win.args;
   }
   const configure = run("cmake", [
-    "-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...specArgs, ...cmakeArgs,
+    "-S", nativeDir, "-B", outDir, `-DLEAN_PREFIX=${leanPrefix}`, `-DLEAN_IR_DIR=${irDir}`, ...specArgs,
+    // The legacy command accepts explicit overrides; the spec-driven build owns its JNI source and name.
+    ...(opts.jniLibrary === undefined ? [...jniArgs, ...cmakeArgs] : [...cmakeArgs, ...jniArgs]),
   ]);
   if (configure.missing) {
     return { code: BUILD_CONFIG, message: "cmake not found on PATH." };

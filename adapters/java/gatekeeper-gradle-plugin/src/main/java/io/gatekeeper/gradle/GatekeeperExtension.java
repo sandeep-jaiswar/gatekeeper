@@ -24,6 +24,13 @@ public abstract class GatekeeperExtension {
      */
     public abstract RegularFileProperty getSpec();
 
+    /**
+     * The build directory of {@code gatekeeper build <spec> --java <config>}. When set, nothing is generated here: the
+     * plugin checks that directory's manifest and compiles the sources it records. {@link #getSpec()} is then required,
+     * and {@link #getNativeDir()} defaults to the natives that build produced.
+     */
+    public abstract DirectoryProperty getManifestDir();
+
     /** Package for the generated API. */
     public abstract Property<String> getJavaPackage();
 

@@ -438,6 +438,46 @@ jobs:
       - name: bundled native library, three starts (cold, warm, damaged cache)
         run: bash examples/java-counter/native-bundle-check.sh
 
+  one-step-build:
+    # `gatekeeper build <spec>` for real, Java binding and JNI library included, then the Maven plugin against its
+    # manifest, without regenerating. Windows is left out: its JNI library needs a Visual Studio shell.
+    name: one-step build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: install elan (Lean toolchain manager, pinned and checksum-verified)
+        uses: ./.github/actions/setup-lean
+      - name: build the CLI, the code generator and the Maven plugin
+        run: |
+          npm ci && npm run build
+          mvn -B -f adapters/java/pom.xml install -DskipTests
+          mvn -B -f adapters/java/gatekeeper-codegen/pom.xml dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/cp.txt"
+      - name: build, rebuild (does nothing) and check
+        run: |
+          export GATEKEEPER_CODEGEN_CP="$(ls "$PWD"/adapters/java/gatekeeper-codegen/target/gatekeeper-codegen-*.jar):$(cat "$RUNNER_TEMP/cp.txt")"
+          args=(build spec/counter.yaml --out build/one-step --java examples/java-counter/gatekeeper/gatekeeper.yaml)
+          node dist/cli.js "${args[@]}"
+          node dist/cli.js "${args[@]}" | grep "up to date"
+          node dist/cli.js "${args[@]}" --check
+      - name: the Maven plugin compiles and tests from the manifest
+        run: mvn -B -f examples/java-counter/pom.xml verify -Dgatekeeper.manifestDirectory="$PWD/build/one-step"
+
   gradle-plugin:
     # The Gradle plugin's tests (Gradle TestKit). It needs the code generator in the local Maven repository first.
     name: Gradle plugin tests (ubuntu)

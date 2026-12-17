@@ -33,6 +33,7 @@
     "dist",
     "!dist/test",
     "adapters/runtime",
+    "native",
     "schema",
     "LICENSE",
     "README.md"

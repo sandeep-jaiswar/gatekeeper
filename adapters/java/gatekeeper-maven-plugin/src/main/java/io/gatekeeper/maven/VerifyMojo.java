@@ -27,12 +27,16 @@ import java.util.List;
         requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class VerifyMojo extends AbstractMojo {
 
+    /** As for the generate goal. When set, only the build manifest is checked. */
+    @Parameter(property = "gatekeeper.manifestDirectory")
+    private File manifestDirectory;
+
     /** The spec file the IR was generated from. Its digest is compared with the one the IR records. */
     @Parameter(property = "gatekeeper.spec", required = true)
     private File spec;
 
-    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. */
-    @Parameter(property = "gatekeeper.ir", required = true)
+    /** The spec IR JSON produced by {@code gatekeeper ir <spec> --out <file>}. Required without manifestDirectory. */
+    @Parameter(property = "gatekeeper.ir")
     private File ir;
 
     /** Package for the generated API; must match the generate goal. */
@@ -74,6 +78,12 @@ public class VerifyMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
+        if (manifestDirectory != null) {
+            ManifestCheck.run(manifestDirectory, spec);
+            getLog().info("gatekeeper: the build manifest is current");
+            return;
+        }
+        if (ir == null) throw new MojoExecutionException("gatekeeper: ir is required");
         try {
             GenConfig cfg = new GenConfig(javaPackage, model, nativeLibrary,
                     traces == null ? null : traces.toPath(), outputDirectory.toPath());

@@ -8,6 +8,7 @@ import { printDoctor, runDoctor } from "./doctor.js";
 import { init } from "./init.js";
 import { diagnosticOf, githubAnnotation, OUTPUT_FORMATS, OutputFormat } from "./diagnostics.js";
 import { build } from "./build.js";
+import { runPipeline } from "./pipeline.js";
 import { check, CheckResult } from "./check.js";
 import { buildIR, irJson } from "./ir.js";
 import { runLeanCommand } from "./lean.js";
@@ -65,6 +66,7 @@ function usage(code = USAGE): never {
   gatekeeper ir       <spec.yaml> [--out <file.json>]
   gatekeeper verify   <spec.yaml> [--depth N]
   gatekeeper lean     <ir.json> --out lean --native native [--no-prove] [--verbose] [--profile] [--json out.json]
+  gatekeeper build    <spec.yaml> [--out <dir>] [--java <gatekeeper.yaml> --codegen-cp <classpath>] [--cmake-arg <arg>]... [--check]
   gatekeeper build    [--lean lean] [--native native] [--out build/native] [--target <name>] [--cmake-arg <arg>]...`);
   process.exit(code);
 }
@@ -421,7 +423,7 @@ function main(argv: string[]): number | Promise<number> {
     // Reads IR JSON (not YAML); the lean owner implements the command and its exit codes.
     return runLeanCommand(argv.slice(1));
   }
-  if (argv[0] === "build") {
+  if (argv[0] === "build" && (argv[1] === undefined || argv[1].startsWith("-"))) {
     // Builds the generated model and native library; takes no spec argument.
     const r = build({
       lean: flag(argv, "--lean", "lean")!,
@@ -467,6 +469,19 @@ function main(argv: string[]): number | Promise<number> {
   }
 
   switch (cmd) {
+    case "build":
+      return runPipeline({
+        specPath,
+        spec,
+        out: flag(rest, "--out", join("build", "gatekeeper", spec.name))!,
+        // The installation directory sits one above dist/cli.js.
+        root: join(dirname(fileURLToPath(import.meta.url)), ".."),
+        javaConfig: flag(rest, "--java"),
+        codegenClasspath: flag(rest, "--codegen-cp", process.env.GATEKEEPER_CODEGEN_CP),
+        cmakeArgs: repeated(rest, "--cmake-arg"),
+        check: rest.includes("--check"),
+      });
+
     case "validate": {
       if (format === "json") {
         console.log(JSON.stringify({ ok: true, spec: spec.name, diagnostics: [], notes: spec.notes }, null, 2));
